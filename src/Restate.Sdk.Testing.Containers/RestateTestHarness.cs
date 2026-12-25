@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using DotNet.Testcontainers.Builders;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
@@ -102,6 +103,7 @@ public sealed class RestateTestHarness : IAsyncDisposable
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A running harness; dispose it to tear everything down.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="configure" /> is <see langword="null" />.</exception>
+    /// <exception cref="DockerUnavailableException">Docker is not running or cannot be reached.</exception>
     /// <exception cref="InvalidOperationException">
     ///     The server rejected the endpoint. The message holds the status and the server's answer.
     /// </exception>
@@ -131,6 +133,10 @@ public sealed class RestateTestHarness : IAsyncDisposable
 
             await app.StartAsync(token).ConfigureAwait(false);
             var hostPort = GetBoundPort(app);
+
+            // Without Docker the port forwarding below fails with a NullReferenceException. Building
+            // a container checks for Docker first and says what is wrong.
+            _ = new RestateBuilder(options.Image).Build();
 
             // The port-forwarding container must be running before the RestateBuilder is
             // constructed: the host.testcontainers.internal extra-host entry is injected
