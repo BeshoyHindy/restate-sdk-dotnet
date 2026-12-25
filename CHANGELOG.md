@@ -5,6 +5,68 @@ All notable changes to the Restate .NET SDK will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0](https://github.com/BeshoyHindy/restate-sdk-dotnet/compare/v0.5.0...v0.6.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* write concurrent runs in call order through one gate; a Race or Any over a RunAsync can replay to another winner ([#220](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/220))
+* stop context operations in catch and finally blocks while an invocation suspends ([#219](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/219))
+* await the ValueTask that a Run closure returns; code that awaited the result twice no longer compiles ([#215](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/215))
+* give every invocation its own random sequence; let running invocations finish before you replace a service in place ([#210](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/210))
+* store the elements of a value tuple; one stored by 0.5.0 stays empty ([#208](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/208))
+* store null properties as null ([#207](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/207))
+* wait for an ingress call until it ends or its token is cancelled, not for 100 seconds ([#203](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/203))
+* start a Lambda function without a serializer attribute; one on your assembly is no longer used ([#189](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/189))
+
+### Features
+
+* await the ValueTask that a Run closure returns; code that awaited the result twice no longer compiles ([#215](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/215)) ([f290cb0](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/f290cb05b227e0312b2ad18c8c75ef619a173f97))
+* log a warning at startup when request identity verification is disabled ([#167](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/167)) ([eba8b48](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/eba8b48aaf0d6c1963dd1247ce33a9e58979280f))
+
+
+### Bug Fixes
+
+* accept signed requests to an endpoint under a path prefix ([#195](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/195)) ([f36228f](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/f36228fff9fabaa3297e2b1f8b00fb0c4e545d9d))
+* accept WorkflowRetention and report an invalid value ([#211](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/211)) ([1f9d005](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/1f9d0059812edc4d9406f42851bbcf2179800370))
+* answer Lambda requests and responses of 64 KiB and more ([#188](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/188)) ([bcef1b8](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/bcef1b85a4db86c88bd6a0ff1b489e40afd7f0dd))
+* decode an empty call result as default ([#183](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/183)) ([7e87ec6](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/7e87ec6899a00797668cc4eff8e4429c4bff07d6))
+* dispose the test harness without waiting for open invocations ([#194](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/194)) ([e928d38](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/e928d382fae046a396a03c53fe298020dedf888d))
+* do not trust the start message for the size of the journal buffer ([#216](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/216)) ([19ba8f3](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/19ba8f3557772fa61628a51ac2bf14e8d4fff11b))
+* drop connections that the network lost silently in RestateHost ([#199](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/199)) ([24c8e01](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/24c8e018aff31b4e63998a5a295246251de9b064))
+* find request headers without regard to case ([#214](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/214)) ([6dfad1a](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/6dfad1ad454a9438a3675efb40ae7e49a45f6272))
+* give every invocation its own random sequence; let running invocations finish before you replace a service in place ([#210](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/210)) ([1208248](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/1208248a793a66719ea55ace920ac81472e5c463))
+* journal a terminal failure thrown inside a Run closure ([#185](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/185)) ([08ed456](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/08ed45629388dc10f3ce611008d2392f51a4e536))
+* keep invocations through MapRestate alive when they wait or are large ([#196](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/196)) ([5a5e7dc](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/5a5e7dc5f92a52380996d4af614a09e58abc925c))
+* keep the path of the ingress address ([#206](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/206)) ([919663c](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/919663c449e48301247f29a055d5adbb868f61ae))
+* keep the typed clients of every assembly ([#209](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/209)) ([72700cf](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/72700cf9df39f1d540c29ee89034a0b9ab611ed0))
+* let AddHttpClient create a RestateClient ([#205](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/205)) ([5be207c](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/5be207c9a595216ae744ba2f4e8b63ac42849577))
+* let the first delivery of an awakeable win on every attempt ([#221](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/221)) ([5f10f4b](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/5f10f4bf7e56e6266b85327cd2922fa5786c5c2d))
+* measure invocation durations below 5 seconds ([#213](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/213)) ([ead085d](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/ead085d60e6b71d9438d061d3da9ac5ad2648838))
+* prefer a delivered result over inputs poisoned by a suspension ([#184](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/184)) ([5c090d8](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/5c090d8bc2893716a6afc34023d87cdb55ab0b6f))
+* put the handler's span under the server's attempt ([#217](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/217)) ([07e4779](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/07e4779b5eda28e728e2820072b658c8251f9dbd))
+* read an empty ingress answer as null when the result type allows null ([#200](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/200)) ([987b8e8](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/987b8e863e6f7820606677cc32950f8c4901b767))
+* refuse an idempotency key that the server would read differently ([#204](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/204)) ([86dee83](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/86dee83bcc1ba695e791af129e7123d831b89594))
+* refuse ids and keys that send an ingress request to another handler ([#201](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/201)) ([e388a79](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/e388a791b39cb6159cdb6c530904f82363464cc2))
+* reject protocol frames whose length prefix exceeds a size limit ([#166](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/166)) ([9c24eb8](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/9c24eb82f3db51de84bab50fdd28161d25b1e48e))
+* replay a cancel at the point where it arrived ([#218](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/218)) ([9458cdf](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/9458cdf5f569bd5803ac36ff3956d7fa961ad8cd))
+* report why the server rejected an endpoint under test ([#192](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/192)) ([f78e382](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/f78e3829a57b0c0cf5c54ae612a6a518792f909a))
+* resume a suspended invocation when it is cancelled ([#186](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/186)) ([51a6b7b](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/51a6b7b6cb7fe6f70f0852ae8887bdfc49c9605e))
+* run a Lambda handler named Discover ([#191](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/191)) ([c4e84cf](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/c4e84cf4eda5d69a4501cf8b3d103439f76f2ad8))
+* run services in a NativeAOT Lambda function ([#190](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/190)) ([9417099](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/94170990cdb99ffa0fe00bf7d15159413e7100af))
+* say that Docker is missing when the test harness cannot reach it ([#193](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/193)) ([37126e2](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/37126e249efb79454f096a8e0d1143a4599144c2))
+* send an ingress call without a request body only once ([#202](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/202)) ([009fe47](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/009fe4729cda25ac6ac56333314c08d9b3416159))
+* serve the endpoint's echoed error bodies as plain text with nosniff ([#168](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/168)) ([a360b0e](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/a360b0ee1705ca9ef0b6f61dd576164a4da9d1cd))
+* silence ASP.NET Core's request log in RestateHost ([#198](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/198)) ([d7794fb](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/d7794fbff43d374e14cd7bac616aa1f43aaa0da9))
+* start a Lambda function without a serializer attribute; one on your assembly is no longer used ([#189](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/189)) ([983afe6](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/983afe6a66a2de9737394b6ffba439eae8ba1e5b))
+* stop context operations in catch and finally blocks while an invocation suspends ([#219](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/219)) ([c4c2472](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/c4c2472aa141f74fa2b73fad7b77b700fe607753))
+* stop refusing Restate's requests under load ([#197](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/197)) ([9a72ccc](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/9a72ccc93f8428d77c0cc3952b7152d7319c96d9))
+* store null properties as null ([#207](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/207)) ([14a73be](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/14a73beaf1ba5e9c659572bd1807a934333cc773))
+* store the elements of a value tuple; one stored by 0.5.0 stays empty ([#208](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/208)) ([13cb7fa](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/13cb7fa8cbe04a2e97add528a5385ec65aa385e3))
+* store the SDK's own types under NativeAOT ([#212](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/212)) ([05be49c](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/05be49c8fd4f957f01497f3d0639b3f0340db398))
+* wait for an ingress call until it ends or its token is cancelled, not for 100 seconds ([#203](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/203)) ([3f73004](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/3f730042a3b2cb9be5e4294d73460bdfae26b32e))
+* write concurrent runs in call order through one gate; a Race or Any over a RunAsync can replay to another winner ([#220](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/220)) ([91fb10b](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/91fb10b04fc8c16927181f7afde46f2a27ec37c3))
+
 ## [0.5.0](https://github.com/BeshoyHindy/restate-sdk-dotnet/compare/v0.4.2...v0.5.0) (2026-10-25)
 
 

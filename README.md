@@ -104,7 +104,7 @@ The [documentation site](https://beshoyhindy.github.io/restate-sdk-dotnet/) has 
 
 | SDK | Restate server | .NET |
 |---|---|---|
-| 0.5.0 | 1.7 and later | 10 and later | <!-- x-release-please-version -->
+| 0.6.0 | 1.7 and later | 10 and later | <!-- x-release-please-version -->
 
 A feature that needs a newer server says so in its guide.
 
