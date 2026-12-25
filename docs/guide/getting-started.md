@@ -98,7 +98,12 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Restate connects with HTTP/2. Without TLS, Kestrel speaks it only on an endpoint set to Http2.
 builder.WebHost.ConfigureKestrel(kestrel =>
-    kestrel.ListenAnyIP(9080, listen => listen.Protocols = HttpProtocols.Http2));
+{
+    kestrel.ListenAnyIP(9080, listen => listen.Protocols = HttpProtocols.Http2);
+
+    // Ping idle connections, or Kestrel never learns that the network dropped one silently.
+    kestrel.Limits.Http2.KeepAlivePingDelay = TimeSpan.FromSeconds(30);
+});
 
 builder.Services.AddRestate(opts =>
 {
