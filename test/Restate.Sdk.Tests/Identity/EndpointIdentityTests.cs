@@ -1,5 +1,6 @@
 using System.Net;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -21,16 +22,18 @@ public class EndpointIdentityTests : IAsyncLifetime
 
     private WebApplication? _securedApp;
     private WebApplication? _openApp;
-    private WebApplication? _mountedApp;
+    private WebApplication? _pathBaseApp;
+    private WebApplication? _groupApp;
     private HttpClient? _securedClient;
     private HttpClient? _openClient;
-    private HttpClient? _mountedClient;
+    private HttpClient? _pathBaseClient;
+    private HttpClient? _groupClient;
 
     private HttpClient Secured => _securedClient!;
     private HttpClient Open => _openClient!;
 
-    /// <summary>A secured endpoint mapped under the <c>/restate</c> path base.</summary>
-    private HttpClient Mounted => _mountedClient!;
+    /// <summary>A secured endpoint under <c>/restate</c>, mounted with <paramref name="mount" />.</summary>
+    private HttpClient Mounted(string mount) => mount == "MapGroup" ? _groupClient! : _pathBaseClient!;
 
     public EndpointIdentityTests()
     {
@@ -41,21 +44,24 @@ public class EndpointIdentityTests : IAsyncLifetime
     {
         (_securedApp, _securedClient) = await StartAppAsync(_serializedKey);
         (_openApp, _openClient) = await StartAppAsync(identityKey: null);
-        (_mountedApp, _mountedClient) = await StartAppAsync(_serializedKey, pathBase: "/restate");
+        (_pathBaseApp, _pathBaseClient) = await StartAppAsync(_serializedKey, pathBase: "/restate");
+        (_groupApp, _groupClient) = await StartAppAsync(_serializedKey, group: "/restate");
     }
 
     public async Task DisposeAsync()
     {
         _securedClient?.Dispose();
         _openClient?.Dispose();
-        _mountedClient?.Dispose();
+        _pathBaseClient?.Dispose();
+        _groupClient?.Dispose();
         if (_securedApp is not null) await _securedApp.DisposeAsync();
         if (_openApp is not null) await _openApp.DisposeAsync();
-        if (_mountedApp is not null) await _mountedApp.DisposeAsync();
+        if (_pathBaseApp is not null) await _pathBaseApp.DisposeAsync();
+        if (_groupApp is not null) await _groupApp.DisposeAsync();
     }
 
     private static async Task<(WebApplication App, HttpClient Client)> StartAppAsync(
-        string? identityKey, string? pathBase = null)
+        string? identityKey, string? pathBase = null, string? group = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseTestServer();
@@ -74,7 +80,7 @@ public class EndpointIdentityTests : IAsyncLifetime
             app.UseRouting();
         }
 
-        app.MapRestate();
+        (group is null ? app : (IEndpointRouteBuilder)app.MapGroup(group)).MapRestate();
         await app.StartAsync();
 
         return (app, app.GetTestClient());
@@ -184,31 +190,58 @@ public class EndpointIdentityTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
-    [Fact]
-    public async Task Discover_MappedUnderPathBase_SignedWithFullPathSucceeds()
+    // Restate signs the path relative to the deployment URL, so a token never names the prefix.
+    [Theory]
+    [InlineData("UsePathBase")]
+    [InlineData("MapGroup")]
+    public async Task Discover_UnderPrefix_SignedForDiscoverSucceeds(string mount)
     {
-        // Restate dials — and signs — the full path, path base included.
-        var response = await Mounted.SendAsync(CreateRequest(HttpMethod.Get, "/restate/discover", signed: true));
+        var response = await Mounted(mount).SendAsync(
+            CreateRequest(HttpMethod.Get, "/restate/discover", signed: true, audience: "/discover"));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    [Fact]
-    public async Task Invoke_MappedUnderPathBase_SignedWithFullPathPassesIdentityGate()
+    [Theory]
+    [InlineData("UsePathBase")]
+    [InlineData("MapGroup")]
+    public async Task Invoke_UnderPrefix_SignedForTheHandlerPassesIdentityGate(string mount)
     {
-        var response = await Mounted.SendAsync(
-            CreateRequest(HttpMethod.Post, "/restate/invoke/Unknown/Handler", signed: true));
+        var response = await Mounted(mount).SendAsync(
+            CreateRequest(HttpMethod.Post, "/restate/invoke/Unknown/Handler", signed: true,
+                audience: "/invoke/Unknown/Handler"));
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
-    [Fact]
-    public async Task Discover_MappedUnderPathBase_SignedWithoutPathBaseRejected()
+    [Theory]
+    [InlineData("UsePathBase", "/restate/invoke/GreeterService/Greet", "/invoke/GreeterService/SayHello")]
+    [InlineData("UsePathBase", "/restate/invoke/GreeterService/Greet", "/invoke/OtherService/Greet")]
+    [InlineData("UsePathBase", "/restate/invoke/GreeterService/Greet", "/discover")]
+    [InlineData("UsePathBase", "/restate/invoke/GreeterService/Greet", "/restate/invoke/GreeterService/Greet")]
+    [InlineData("UsePathBase", "/restate/discover", "/invoke/GreeterService/Greet")]
+    [InlineData("MapGroup", "/restate/invoke/GreeterService/Greet", "/invoke/GreeterService/SayHello")]
+    [InlineData("MapGroup", "/restate/invoke/GreeterService/Greet", "/invoke/OtherService/Greet")]
+    [InlineData("MapGroup", "/restate/invoke/GreeterService/Greet", "/discover")]
+    [InlineData("MapGroup", "/restate/invoke/GreeterService/Greet", "/restate/invoke/GreeterService/Greet")]
+    [InlineData("MapGroup", "/restate/discover", "/invoke/GreeterService/Greet")]
+    // The same when the path is in another case, or hides a second path behind an encoded slash.
+    [InlineData("UsePathBase", "/RESTATE/INVOKE/GreeterService/Greet", "/invoke/GreeterService/SayHello")]
+    [InlineData("UsePathBase", "/restate/invoke/greeterservice/greet", "/invoke/GreeterService/Greet")]
+    [InlineData("UsePathBase", "/restate/invoke/GreeterService/Greet%2Finvoke%2FGreeterService%2FSayHello",
+        "/invoke/GreeterService/SayHello")]
+    [InlineData("MapGroup", "/RESTATE/INVOKE/GreeterService/Greet", "/invoke/GreeterService/SayHello")]
+    [InlineData("MapGroup", "/restate/invoke/greeterservice/greet", "/invoke/GreeterService/Greet")]
+    [InlineData("MapGroup", "/restate/invoke/GreeterService/Greet%2Finvoke%2FGreeterService%2FSayHello",
+        "/invoke/GreeterService/SayHello")]
+    public async Task UnderPrefix_SignedForAnotherPathRejected(string mount, string path, string audience)
     {
-        var response = await Mounted.SendAsync(
-            CreateRequest(HttpMethod.Get, "/restate/discover", signed: true, audience: "/discover"));
+        var method = path.EndsWith("/discover", StringComparison.Ordinal) ? HttpMethod.Get : HttpMethod.Post;
+
+        var response = await Mounted(mount).SendAsync(CreateRequest(method, path, signed: true, audience));
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Empty(await response.Content.ReadAsByteArrayAsync());
     }
 
     [Fact]
