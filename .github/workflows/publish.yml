@@ -107,4 +107,6 @@ jobs:
         with:
           tag_name: ${{ env.TAG }}
           generate_release_notes: true
+          # Keeps the changelog that release-please put on the release.
+          append_body: true
           files: ./artifacts/*.nupkg
