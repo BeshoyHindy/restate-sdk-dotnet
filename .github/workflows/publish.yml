@@ -7,18 +7,30 @@ on:
   # Fallback for tags created by release-please with the default GITHUB_TOKEN,
   # which do not trigger this workflow. Dispatch on the tag ref:
   #   gh workflow run publish.yml --ref vX.Y.Z
+  # To publish a tag with the workflow of another ref, such as main:
+  #   gh workflow run publish.yml --ref main -f tag=vX.Y.Z
   workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag to publish. Empty means the ref of this run.
+        required: false
 
-permissions:
-  contents: write
+permissions: {}
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
-  publish:
-    name: Pack & Push to NuGet
+  pack:
+    name: Test & Pack
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
 
       - name: Setup .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -27,7 +39,7 @@ jobs:
 
       - name: Extract version from tag
         id: version
-        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+        run: echo "VERSION=${TAG#v}" >> "$GITHUB_OUTPUT"
 
       - name: Verify version matches Directory.Build.props
         run: |
@@ -57,17 +69,42 @@ jobs:
             || (echo "::error::Source generator DLL not found in Restate.Sdk package!" && exit 1)
           echo "Generator DLL verified in package."
 
-      - name: Push to NuGet.org
-        run: dotnet nuget push ./artifacts/*.nupkg --api-key ${{ secrets.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate --no-symbols
-
       - name: Upload artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nuget-packages
           path: ./artifacts/*
 
+  # The only job that may ask nuget.org for a key. It runs no code of this repository.
+  publish:
+    name: Push to NuGet
+    needs: pack
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nuget-packages
+          path: ./artifacts
+
+      # nuget.org trusts this workflow file (Trusted Publishing) and returns a key that expires soon.
+      - name: Log in to NuGet.org
+        id: login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: BeshoyHindy
+
+      - name: Push to NuGet.org
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: dotnet nuget push './artifacts/*.nupkg' --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate --no-symbols
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
+          tag_name: ${{ env.TAG }}
           generate_release_notes: true
           files: ./artifacts/*.nupkg
