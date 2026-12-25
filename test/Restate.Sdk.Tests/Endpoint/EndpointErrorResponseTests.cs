@@ -61,11 +61,11 @@ public class EndpointErrorResponseTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("/invoke/Unknown/Handler", null)]
-    [InlineData("/invoke/GreeterService/Unknown", null)]
-    [InlineData("/invoke", null)]
-    [InlineData("/invoke/GreeterService/Greet", "text/html")]
-    public async Task Lambda_ErrorResponses_ArePlainText(string path, string? contentType)
+    [InlineData("/invoke/Unknown/Handler", null, 404)]
+    [InlineData("/invoke/GreeterService/Unknown", null, 404)]
+    [InlineData("/invoke", null, 404)]
+    [InlineData("/invoke/GreeterService/Greet", "text/html", 415)]
+    public async Task Lambda_ErrorResponses_ArePlainText(string path, string? contentType, int expectedStatus)
     {
         var request = new APIGatewayProxyRequest
         {
@@ -75,7 +75,7 @@ public class EndpointErrorResponseTests : IAsyncLifetime
 
         var response = await new Handler().FunctionHandler(request, null!);
 
-        Assert.InRange(response.StatusCode, 404, 415);
+        Assert.Equal(expectedStatus, response.StatusCode);
         Assert.Equal(PlainText, response.Headers["content-type"]);
         Assert.Equal("nosniff", response.Headers["x-content-type-options"]);
     }
