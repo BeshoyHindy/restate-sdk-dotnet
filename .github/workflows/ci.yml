@@ -114,3 +114,45 @@ jobs:
         run: |
           chmod +x .github/scripts/integration-test.sh
           .github/scripts/integration-test.sh
+
+  readme:
+    name: README
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # The README says ".NET SDK 10 or later".
+        sdk: ['10.0', '11.0']
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Pack
+        run: dotnet pack -c Release -o ./artifacts
+
+      # The container has the .NET SDK and nothing else. The README starts Restate through the
+      # Docker socket of the runner, and that server keeps running for the samples.
+      - name: Follow the README in an empty folder
+        run: |
+          docker run --rm --network host -w /newcomer \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$(command -v docker)":/usr/bin/docker:ro \
+            -v "$PWD":/repo:ro \
+            -v "$PWD/artifacts":/feed:ro \
+            -v "$PWD/.github/scripts/this-commit.nuget.config":/newcomer/nuget.config:ro \
+            mcr.microsoft.com/dotnet/sdk:${{ matrix.sdk }} \
+            bash /repo/.github/scripts/run-doc.sh /repo/README.md
+
+      - name: Install AOT prerequisites
+        if: matrix.sdk == '10.0'
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+
+      - name: Follow samples/README.md with the server of the README step
+        if: matrix.sdk == '10.0'
+        run: bash .github/scripts/run-doc.sh samples/README.md

@@ -11,7 +11,7 @@ using Xunit;
 namespace Restate.Sdk.Docs.Tests;
 
 /// <summary>
-///     Compiles every C# block of the README and the guide, with the generators and analyzers a reader gets.
+///     Compiles every C# block of the README, the guide and the samples page, with the generators and analyzers a reader gets.
 ///     A <c>csharp</c> block is a whole file. A <c>csharp fragment</c> block is the body of a method with the
 ///     parameters in <see cref="FragmentStart" />. Both can use the types in <c>Cast.cs</c>.
 /// </summary>
@@ -163,11 +163,27 @@ public sealed partial class DocsTests
                 .Where(link => !File.Exists(Path.Combine(Root, "docs", Path.ChangeExtension(link[Site.Length..], ".md"))))));
     }
 
+    [Fact]
+    public void Samples_page_links_to_every_sample()
+    {
+        var links = Link().Matches(ReadText("samples/README.md")).Select(match => match.Groups["target"].Value)
+            .Where(link => !link.StartsWith("https://", StringComparison.Ordinal))
+            .Order(StringComparer.Ordinal);
+
+        var samples = Directory.GetDirectories(Path.Combine(Root, "samples"))
+            .Where(folder => Directory.GetFiles(folder, "*.csproj").Length > 0)
+            .Select(folder => Path.GetFileName(folder)!)
+            .Order(StringComparer.Ordinal);
+
+        Assert.Equal(samples, links);
+    }
+
     private static string[] Pages()
     {
         return
         [
             "README.md",
+            "samples/README.md",
             "docs/index.md",
             .. Directory.GetFiles(Path.Combine(Root, "docs", "guide"), "*.md")
                 .Order(StringComparer.Ordinal)

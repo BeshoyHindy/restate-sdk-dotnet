@@ -65,8 +65,8 @@ samples/                       Working sample applications
 `README.md` takes a new user to a first call, and `docs/guide` answers one question per page.
 A pull request that changes the public API also updates the guide.
 
-The tests in `test/Restate.Sdk.Docs.Tests` read every fenced block, so each one needs one of
-these marks:
+The tests in `test/Restate.Sdk.Docs.Tests` read every fenced block of the README, the guide and
+`samples/README.md`, so each one needs one of these marks:
 
 | Mark | Use it for |
 |---|---|
@@ -75,9 +75,13 @@ these marks:
 | `bash` | commands that end. Each line is one command |
 | `bash background` | a command that keeps running, such as `dotnet run` |
 | `text` | output, or text that is not checked |
-| `json`, `xml`, `yaml` | a file |
+| `json`, `xml`, `yaml` | a file, or an answer that is not the same each time |
 
-Commands in the README and the guide must also work in PowerShell. Write each on one line,
+The `README` job in CI also follows `README.md` and `samples/README.md` with
+`.github/scripts/run-doc.sh`. There a `csharp` block becomes `Program.cs`, and a `text` block must
+equal the output of the command before it.
+
+Commands on these pages must also work in PowerShell. Write each on one line,
 without a trailing `\`, and do not write `'\''`.
 
 Use these words the same way everywhere:
