@@ -27,7 +27,8 @@ await ctx.Run("fire-and-forget", async () => await NotifyAsync(),
 
 A `Run` result is the object the action returned on the attempt that ran it, and a copy
 deserialized from the journal on every later attempt, so the type must round-trip through the
-configured serializer and handler code must not rely on reference identity.
+configured serializer and handler code must not rely on reference identity. A value tuple is
+stored as `{"item1":42,"item2":"order"}`. Public fields of other types are not stored.
 
 ## Calls and Sends
 
