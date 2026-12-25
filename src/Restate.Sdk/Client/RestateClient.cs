@@ -56,7 +56,8 @@ public sealed class RestateClient : IDisposable
     private readonly string? _scope;
 
     /// <summary>
-    ///     Creates a new Restate ingress client pointing at the given base URL.
+    ///     Creates a new Restate ingress client pointing at the given base URL. It has no time limit:
+    ///     a call or attach waits until the invocation ends or the caller's token is cancelled.
     /// </summary>
     /// <param name="baseUrl">The Restate ingress URL (e.g., "http://localhost:8080").</param>
     /// <exception cref="ArgumentNullException"><paramref name="baseUrl" /> is <see langword="null" />.</exception>
@@ -67,7 +68,8 @@ public sealed class RestateClient : IDisposable
     }
 
     /// <summary>
-    ///     Creates a new Restate ingress client pointing at the given base URL.
+    ///     Creates a new Restate ingress client pointing at the given base URL. It has no time limit:
+    ///     a call or attach waits until the invocation ends or the caller's token is cancelled.
     /// </summary>
     /// <param name="baseUrl">The Restate ingress URL (e.g., "http://localhost:8080").</param>
     /// <param name="options">Options controlling reflection-based JSON serialization.</param>
@@ -81,19 +83,21 @@ public sealed class RestateClient : IDisposable
     }
 
     /// <summary>
-    ///     Creates a new Restate ingress client pointing at the given base URL.
+    ///     Creates a new Restate ingress client pointing at the given base URL. It has no time limit:
+    ///     a call or attach waits until the invocation ends or the caller's token is cancelled.
     /// </summary>
     /// <param name="baseUrl">The Restate ingress URI (e.g., <c>http://localhost:8080</c>).</param>
     /// <exception cref="ArgumentNullException"><paramref name="baseUrl" /> is <see langword="null" />.</exception>
     public RestateClient(Uri baseUrl)
     {
         ArgumentNullException.ThrowIfNull(baseUrl);
-        _http = new HttpClient { BaseAddress = baseUrl };
+        _http = IngressHttpClient.Create(baseUrl);
         _ownsClient = true;
     }
 
     /// <summary>
-    ///     Creates a new Restate ingress client pointing at the given base URL.
+    ///     Creates a new Restate ingress client pointing at the given base URL. It has no time limit:
+    ///     a call or attach waits until the invocation ends or the caller's token is cancelled.
     /// </summary>
     /// <param name="baseUrl">The Restate ingress URI (e.g., <c>http://localhost:8080</c>).</param>
     /// <param name="options">Options controlling reflection-based JSON serialization.</param>
@@ -104,7 +108,7 @@ public sealed class RestateClient : IDisposable
     {
         ArgumentNullException.ThrowIfNull(baseUrl);
         ArgumentNullException.ThrowIfNull(options);
-        _http = new HttpClient { BaseAddress = baseUrl };
+        _http = IngressHttpClient.Create(baseUrl);
         _ownsClient = true;
         _reflectionJsonOptions = options.JsonSerializerOptions;
         _adminAddress = options.AdminAddress;
@@ -112,7 +116,9 @@ public sealed class RestateClient : IDisposable
 
     /// <summary>
     ///     Creates a new Restate ingress client using an existing <see cref="HttpClient" />.
-    ///     The caller retains ownership of the HttpClient.
+    ///     The caller retains ownership of the HttpClient, whose own settings apply. Its
+    ///     <see cref="HttpClient.Timeout" />, 100 seconds by default, also ends a call or attach that
+    ///     waits for a longer invocation.
     /// </summary>
     /// <param name="httpClient">The HTTP client to use; its <see cref="HttpClient.BaseAddress" /> must point at the ingress.</param>
     /// <exception cref="ArgumentNullException"><paramref name="httpClient" /> is <see langword="null" />.</exception>
@@ -125,7 +131,9 @@ public sealed class RestateClient : IDisposable
 
     /// <summary>
     ///     Creates a new Restate ingress client using an existing <see cref="HttpClient" />.
-    ///     The caller retains ownership of the HttpClient.
+    ///     The caller retains ownership of the HttpClient, whose own settings apply. Its
+    ///     <see cref="HttpClient.Timeout" />, 100 seconds by default, also ends a call or attach that
+    ///     waits for a longer invocation.
     /// </summary>
     /// <param name="httpClient">The HTTP client to use; its <see cref="HttpClient.BaseAddress" /> must point at the ingress.</param>
     /// <param name="options">Options controlling reflection-based JSON serialization.</param>
