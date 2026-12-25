@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Text;
 using System.Text.Json;
 using Amazon.Lambda.APIGatewayEvents;
 using Amazon.Lambda.Core;
@@ -53,6 +55,30 @@ public class LambdaInvocationTests
         var first = frames.First(frame => frame.Type == MessageType.ProposeRunCompletion);
         var result = Gen.ProposeRunCompletionMessage.Parser.ParseFrom(first.Payload);
         Assert.Equal(OneMegabyte, JsonSerializer.Deserialize<string>(result.Value.Span)!.Length);
+    }
+
+    /// <summary>
+    ///     AWS takes the serializer from the method, then from the assembly of the function's own
+    ///     class, and does not look at the SDK's assembly.
+    /// </summary>
+    [Fact]
+    public async Task Function_NeedsNoSerializerAttributeOfItsOwn()
+    {
+        var attribute = typeof(Function).GetMethod(nameof(Function.FunctionHandler))!
+                            .GetCustomAttribute<LambdaSerializerAttribute>()
+                        ?? typeof(Function).Assembly.GetCustomAttribute<LambdaSerializerAttribute>();
+        Assert.NotNull(attribute);
+        var serializer = (ILambdaSerializer)Activator.CreateInstance(attribute.SerializerType)!;
+
+        using var request = new MemoryStream(Encoding.UTF8.GetBytes("{\"path\":\"/discover\"}"));
+        var response = await new Function().FunctionHandler(
+            serializer.Deserialize<APIGatewayProxyRequest>(request), new FakeLambdaContext());
+        using var written = new MemoryStream();
+        serializer.Serialize(response, written);
+
+        using var json = JsonDocument.Parse(written.ToArray());
+        Assert.Equal(200, json.RootElement.GetProperty("statusCode").GetInt32());
+        Assert.Contains("LambdaProbe", json.RootElement.GetProperty("body").GetString(), StringComparison.Ordinal);
     }
 
     private static T Output<T>(List<(MessageType Type, byte[] Payload)> frames)

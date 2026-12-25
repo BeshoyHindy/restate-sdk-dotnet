@@ -14,8 +14,6 @@ using Restate.Sdk.Internal.Discovery;
 using Restate.Sdk.Internal.Identity;
 using Restate.Sdk.Internal.Protocol;
 
-[assembly: LambdaSerializer(typeof(DefaultLambdaJsonSerializer))]
-
 namespace Restate.Sdk;
 
 /// <summary>
@@ -160,6 +158,7 @@ public abstract class RestateLambdaHandler
     /// <summary>
     ///     Lambda function handler entry point. Processes Restate discovery and invocation requests.
     /// </summary>
+    [LambdaSerializer(typeof(DefaultLambdaJsonSerializer))]
     public async Task<APIGatewayProxyResponse> FunctionHandler(
         APIGatewayProxyRequest request, ILambdaContext context)
     {
