@@ -8,7 +8,5 @@ namespace NativeAotGreeter;
 /// </summary>
 [JsonSerializable(typeof(GreetRequest))]
 [JsonSerializable(typeof(GreetResponse))]
-[JsonSourceGenerationOptions(
-    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 internal partial class AppJsonContext : JsonSerializerContext;

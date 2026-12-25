@@ -23,5 +23,9 @@ and JSON serializer contexts without reflection. See the
 [NativeAotGreeter](https://github.com/BeshoyHindy/restate-sdk-dotnet/tree/main/samples/NativeAotGreeter)
 sample for a complete working example.
 
+Do not set `DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull` in your
+`JsonSerializerContext`. With it, a property set to null is left out and reads back with its
+initial value.
+
 > **Tip**: Set `<PublishAot>true</PublishAot>` in your `.csproj` to enable AOT compilation.
 > The SDK's source generator handles all trimming and serialization concerns automatically.

@@ -7,7 +7,5 @@ namespace NativeAotSaga;
 [JsonSerializable(typeof(FlightRequest))]
 [JsonSerializable(typeof(HotelRequest))]
 [JsonSerializable(typeof(CarRentalRequest))]
-[JsonSourceGenerationOptions(
-    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 internal partial class AppJsonContext : JsonSerializerContext;
