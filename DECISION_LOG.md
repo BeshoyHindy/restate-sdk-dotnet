@@ -129,7 +129,7 @@ alternatives considered, and rationale.
 
 ## 11. Suspension via Poison-on-EOF
 
-**Decision:** When the input stream reaches EOF, `CompletionManager.Poison()` fails every pending durable wait with an internal `SuspensionException`; the handler unwinds naturally at exactly the awaits it is blocked on, and the SDK emits a `SuspensionMessage` listing the pending completion/signal ids (legacy fields on v5/v6 streams, `awaiting_on` on v7) without an `End` frame.
+**Decision:** When the input stream reaches EOF, `CompletionManager.Poison()` fails every pending durable wait with an internal `SuspensionException`; the handler unwinds naturally at exactly the awaits it is blocked on, and the SDK emits a `SuspensionMessage` listing the pending completion/signal ids and the built-in CANCEL signal (legacy fields on v5/v6 streams, `awaiting_on` on v7) without an `End` frame. The runtime resumes only for what is listed, so CANCEL is what lets a suspended invocation be cancelled.
 
 **Context:** After input EOF no completion can ever arrive, so every pending wait is unresolvable. The same mechanism covers abnormal disconnects (reader faults poison the waits too, so handlers never leak).
 
