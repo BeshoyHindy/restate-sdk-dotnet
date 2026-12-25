@@ -802,8 +802,15 @@ for them (restate-server 1.8 does by default, 1.7 only with v7 enabled). On the 
 are carried in the request instead, so no negotiation applies -- but the scoped ingress routes and
 the lookups need restate-server 1.7 or later. One feature degrades rather than fails against older
 servers: `RestateIngressException.ErrorSource` and `ErrorCode` are only reported by restate-server
-1.7.4 and newer. The SDK is tested against restate-server 1.8, the version `docker-compose.yml`
-pins for CI and the Testcontainers harness.
+1.7.4 and newer.
+
+The SDK rejects any single protocol message over 128 MiB, four times the server's default limit. This
+matters in two cases: a server whose `message-size-limit` was raised above that, and restate-server
+1.6, which sends all of an object's state in one message. An object with more than 128 MiB of state
+needs restate-server 1.7 or later, which sends part of it and lets the SDK fetch the rest.
+
+The SDK is tested against restate-server 1.8, the version `docker-compose.yml` pins for CI and the
+Testcontainers harness.
 
 ## Contributing
 
