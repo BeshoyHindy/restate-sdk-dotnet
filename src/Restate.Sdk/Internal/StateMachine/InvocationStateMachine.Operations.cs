@@ -1388,6 +1388,12 @@ internal sealed partial class InvocationStateMachine
         State = InvocationState.Suspended;
 
         Log.InvocationSuspended(Logger, InvocationId, completionIds.Count, signalIds.Count + namedSignals.Count);
+
+        // The runtime resumes a suspended invocation only for something it waits on, so without
+        // the built-in CANCEL signal a cancel would do nothing until another result arrives. No
+        // check for an earlier cancel is needed: it fails every wait, leaving nothing to suspend on.
+        signalIds.Insert(0, CancelSignalIndex);
+
         WriteCommand(MessageType.Suspension,
             ProtobufCodec.CreateSuspensionMessage(NegotiatedVersion, completionIds, signalIds, namedSignals));
         await FlushAsync(ct).ConfigureAwait(false);
