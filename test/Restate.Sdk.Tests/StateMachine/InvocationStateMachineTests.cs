@@ -536,6 +536,29 @@ public class InvocationStateMachineTests : IDisposable
         Assert.Equal(InvocationState.Replaying, sm.State);
     }
 
+    /// <summary>The server sends header names in lower case, whatever case the client wrote them in.</summary>
+    [Fact]
+    public async Task Headers_AreFoundWithoutRegardToCase()
+    {
+        using var sm = CreateSm();
+        await WriteInboundAsync(MessageType.Start, new Gen.StartMessage
+        {
+            Id = ByteString.CopyFromUtf8("inv-headers"),
+            DebugId = "inv-headers",
+            KnownEntries = 1
+        }.ToByteArray());
+        await WriteInboundAsync(MessageType.InputCommand, new Gen.InputCommandMessage
+        {
+            Headers = { new Gen.Header { Key = "x-tenant", Value = "acme" } }
+        }.ToByteArray());
+
+        await sm.StartAsync(CancellationToken.None);
+
+        Assert.True(sm.Headers.TryGetValue("X-Tenant", out var tenant));
+        Assert.Equal("acme", tenant);
+        Assert.Equal("x-tenant", Assert.Single(sm.Headers.Keys));
+    }
+
     // ------- Scope and limit key -------
 
     [Fact]

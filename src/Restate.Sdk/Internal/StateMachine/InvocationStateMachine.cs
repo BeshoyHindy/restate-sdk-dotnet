@@ -152,7 +152,7 @@ internal sealed partial class InvocationStateMachine : IDisposable
     private IReadOnlyDictionary<string, string>? _headers;
     public IReadOnlyDictionary<string, string> Headers =>
         _headers ??= _rawHeaders is not null
-            ? _rawHeaders.ToFrozenDictionary()
+            ? _rawHeaders.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase)
             : EmptyHeaders;
 
     public ILogger Logger { get; }

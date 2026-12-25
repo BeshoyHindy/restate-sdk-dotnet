@@ -264,6 +264,6 @@ var now = await ctx.Now();
 
 // Context properties
 var invocationId = ctx.InvocationId;    // unique ID for this invocation
-var headers = ctx.Headers;              // request headers
+var headers = ctx.Headers;              // request headers; names match in any case
 CancellationToken ct = ctx.Aborted;     // fires when invocation is cancelled
 ```
