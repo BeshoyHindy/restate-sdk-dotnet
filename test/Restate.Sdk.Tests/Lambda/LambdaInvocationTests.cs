@@ -24,6 +24,9 @@ public class LambdaProbeService
         var filled = await ctx.Run("fill", () => new string('x', length));
         return await ctx.Run("measure", () => $"length {filled.Length}");
     }
+
+    [Handler]
+    public Task<string> Discover(Context ctx) => Task.FromResult("found");
 }
 
 /// <summary>Supplies its own dependency, because the Lambda adapter has no container to do it.</summary>
@@ -69,6 +72,30 @@ public class LambdaInvocationTests
         Assert.Equal(OneMegabyte, JsonSerializer.Deserialize<string>(result.Value.Span)!.Length);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("/api/v1")]
+    public async Task HandlerNamedDiscover_Runs(string prefix)
+    {
+        var frames = await Invoke("LambdaProbe/Discover", "", prefix);
+
+        Assert.Equal("found", Output<string>(frames));
+    }
+
+    [Theory]
+    [InlineData("/discover")]
+    [InlineData("/Discover")]
+    [InlineData("/api/v1/discover")]
+    [InlineData("/invoke/discover")]
+    public async Task DiscoveryPath_ReturnsTheManifest(string path)
+    {
+        var response = await new Function().FunctionHandler(
+            new APIGatewayProxyRequest { Path = path }, new FakeLambdaContext());
+
+        Assert.Equal(200, response.StatusCode);
+        Assert.Contains("LambdaProbe", response.Body, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task ServiceWithConstructorDependencies_IsCreatedByItsParameterlessConstructor()
     {
@@ -112,7 +139,8 @@ public class LambdaInvocationTests
     ///     Sends the first attempt of an invocation and returns the frames of the response. The
     ///     function has a minute to answer, so one that waits for its deadline fails the test.
     /// </summary>
-    private static async Task<List<(MessageType Type, byte[] Payload)>> Invoke<TInput>(string target, TInput input)
+    private static async Task<List<(MessageType Type, byte[] Payload)>> Invoke<TInput>(
+        string target, TInput input, string prefix = "")
     {
         var start = new Gen.StartMessage { Id = ByteString.CopyFromUtf8("inv-1"), DebugId = "inv-1", KnownEntries = 1 };
         var command = new Gen.InputCommandMessage
@@ -126,7 +154,7 @@ public class LambdaInvocationTests
         var response = await new Function().FunctionHandler(
                 new APIGatewayProxyRequest
                 {
-                    Path = "/invoke/" + target,
+                    Path = $"{prefix}/invoke/{target}",
                     Headers = new Dictionary<string, string>
                     {
                         ["content-type"] = "application/vnd.restate.invocation.v6"

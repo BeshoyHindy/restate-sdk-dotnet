@@ -172,7 +172,9 @@ public abstract class RestateLambdaHandler
         if (_identityVerifier is not null && !VerifyRequestIdentity(_identityVerifier, request, path))
             return new APIGatewayProxyResponse { StatusCode = 401 };
 
-        if (path.EndsWith("/discover", StringComparison.OrdinalIgnoreCase)) return HandleDiscovery(request);
+        // A handler may be named Discover, so /invoke/{service}/{handler} is never discovery.
+        var isInvoke = path.Split('/', StringSplitOptions.RemoveEmptyEntries) is [.., "invoke", _, _];
+        if (!isInvoke && path.EndsWith("/discover", StringComparison.OrdinalIgnoreCase)) return HandleDiscovery(request);
 
         return await HandleInvocation(request, context).ConfigureAwait(false);
     }
