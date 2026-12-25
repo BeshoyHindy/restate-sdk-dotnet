@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
+using Microsoft.Extensions.DependencyInjection;
 using Restate.Sdk.Client;
 
 namespace Restate.Sdk.Tests.Client;
@@ -840,6 +841,23 @@ public class RestateClientTests
             Assert.Equal("RT0002", ex.ErrorCode);
             Assert.Equal("unavailable", ex.Message);
         }
+    }
+
+    // ── Dependency injection ──
+
+    [Fact]
+    public async Task AddHttpClient_CreatesTheClientWithTheConfiguredHttpClient()
+    {
+        var handler = new StubHandler { ResponseBody = "\"hello\"" };
+        var services = new ServiceCollection();
+        services.AddHttpClient<RestateClient>(http => http.BaseAddress = new Uri("http://ingress:8080"))
+            .ConfigurePrimaryHttpMessageHandler(() => handler);
+        await using var provider = services.BuildServiceProvider();
+
+        using var client = provider.GetRequiredService<RestateClient>();
+        await client.Service("Greeter").Call<string>("Greet");
+
+        Assert.Equal("http://ingress:8080/restate/call/Greeter/Greet", handler.LastRequest!.RequestUri!.AbsoluteUri);
     }
 
     // ── Empty results ──
