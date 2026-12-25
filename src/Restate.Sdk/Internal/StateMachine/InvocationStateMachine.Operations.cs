@@ -407,11 +407,17 @@ internal sealed partial class InvocationStateMachine
 
     // ------- Non-blocking Run (RunAsync) -------
 
-    public async ValueTask<(TaskCompletionSource<CompletionResult> Tcs, T Result)> RunFutureAsync<T>(
+    public ValueTask<(TaskCompletionSource<CompletionResult> Tcs, T Result)> RunFutureAsync<T>(
         string name, Func<Task<T>> action, CancellationToken ct)
     {
+        // Outside the async part, so the caller gets the exception and not a future it may never await.
         EnsureActive();
+        return RunFutureCoreAsync(name, action, ct);
+    }
 
+    private async ValueTask<(TaskCompletionSource<CompletionResult> Tcs, T Result)> RunFutureCoreAsync<T>(
+        string name, Func<Task<T>> action, CancellationToken ct)
+    {
         if (State == InvocationState.Replaying)
         {
             if (TryTakeReplayedRunResult(name, out var replayTcs, out var replayId))
@@ -592,10 +598,10 @@ internal sealed partial class InvocationStateMachine
         FlowControl.ValidateVersion(options.Scope, options.LimitKey, NegotiatedVersion, nameof(options));
 
         if (State == InvocationState.Replaying)
-            return ReplayResultAsync<TResponse>(JournalEntryType.Call,
-                InvocationTarget(service, handler, key, options.Scope, options.LimitKey));
+            return HandlerWait.Of(ReplayResultAsync<TResponse>(JournalEntryType.Call,
+                InvocationTarget(service, handler, key, options.Scope, options.LimitKey)));
 
-        return CallCoreAsync<TResponse>(service, key, handler, SerializeObject(request), options, ct);
+        return HandlerWait.Of(CallCoreAsync<TResponse>(service, key, handler, SerializeObject(request), options, ct));
     }
 
     /// <summary>Calls a handler, serializing the request with its static type.</summary>
@@ -607,10 +613,10 @@ internal sealed partial class InvocationStateMachine
         FlowControl.ValidateVersion(options.Scope, options.LimitKey, NegotiatedVersion, nameof(options));
 
         if (State == InvocationState.Replaying)
-            return ReplayResultAsync<TResponse>(JournalEntryType.Call,
-                InvocationTarget(service, handler, key, options.Scope, options.LimitKey));
+            return HandlerWait.Of(ReplayResultAsync<TResponse>(JournalEntryType.Call,
+                InvocationTarget(service, handler, key, options.Scope, options.LimitKey)));
 
-        return CallCoreAsync<TResponse>(service, key, handler, Serialize(request), options, ct);
+        return HandlerWait.Of(CallCoreAsync<TResponse>(service, key, handler, Serialize(request), options, ct));
     }
 
     /// <summary>Starts an opt-in child activity for an outgoing call, tagged with the RPC target.</summary>
@@ -635,9 +641,9 @@ internal sealed partial class InvocationStateMachine
         FlowControl.ValidateVersion(options.Scope, options.LimitKey, NegotiatedVersion, nameof(options));
 
         if (State == InvocationState.Replaying)
-            return ReplaySendAsync(InvocationTarget(service, handler, key, options.Scope, options.LimitKey));
+            return HandlerWait.Of(ReplaySendAsync(InvocationTarget(service, handler, key, options.Scope, options.LimitKey)));
 
-        return SendCoreAsync(service, key, handler, SerializeObject(request), options, ct);
+        return HandlerWait.Of(SendCoreAsync(service, key, handler, SerializeObject(request), options, ct));
     }
 
     /// <summary>Sends a one-way invocation, serializing the request with its static type.</summary>
@@ -649,9 +655,9 @@ internal sealed partial class InvocationStateMachine
         FlowControl.ValidateVersion(options.Scope, options.LimitKey, NegotiatedVersion, nameof(options));
 
         if (State == InvocationState.Replaying)
-            return ReplaySendAsync(InvocationTarget(service, handler, key, options.Scope, options.LimitKey));
+            return HandlerWait.Of(ReplaySendAsync(InvocationTarget(service, handler, key, options.Scope, options.LimitKey)));
 
-        return SendCoreAsync(service, key, handler, Serialize(request), options, ct);
+        return HandlerWait.Of(SendCoreAsync(service, key, handler, Serialize(request), options, ct));
     }
 
     // ------- Non-blocking Call (CallFuture) -------
@@ -694,11 +700,16 @@ internal sealed partial class InvocationStateMachine
 
     // ------- Non-blocking Sleep (Timer) -------
 
-    public async ValueTask<TaskCompletionSource<CompletionResult>> SleepFutureAsync(TimeSpan duration,
+    public ValueTask<TaskCompletionSource<CompletionResult>> SleepFutureAsync(TimeSpan duration, CancellationToken ct)
+    {
+        // Outside the async part, so the caller gets the exception and not a future it may never await.
+        EnsureActive();
+        return SleepFutureCoreAsync(duration, ct);
+    }
+
+    private async ValueTask<TaskCompletionSource<CompletionResult>> SleepFutureCoreAsync(TimeSpan duration,
         CancellationToken ct)
     {
-        EnsureActive();
-
         if (State == InvocationState.Replaying)
         {
             // A sleep is identified by its entry name, which this SDK never writes; the wake-up
@@ -723,7 +734,12 @@ internal sealed partial class InvocationStateMachine
 
     // ------- Attach / GetInvocationOutput -------
 
-    public async ValueTask<TResponse> AttachInvocationAsync<TResponse>(string invocationId, CancellationToken ct)
+    public ValueTask<TResponse> AttachInvocationAsync<TResponse>(string invocationId, CancellationToken ct)
+    {
+        return HandlerWait.Of(AttachInvocationCoreAsync<TResponse>(invocationId, ct));
+    }
+
+    private async ValueTask<TResponse> AttachInvocationCoreAsync<TResponse>(string invocationId, CancellationToken ct)
     {
         EnsureActive();
 
@@ -748,7 +764,12 @@ internal sealed partial class InvocationStateMachine
         return Deserialize<TResponse>(completion.Value);
     }
 
-    public async ValueTask<TResponse?> GetInvocationOutputAsync<TResponse>(string invocationId, CancellationToken ct)
+    public ValueTask<TResponse?> GetInvocationOutputAsync<TResponse>(string invocationId, CancellationToken ct)
+    {
+        return HandlerWait.Of(GetInvocationOutputCoreAsync<TResponse>(invocationId, ct));
+    }
+
+    private async ValueTask<TResponse?> GetInvocationOutputCoreAsync<TResponse>(string invocationId, CancellationToken ct)
     {
         EnsureActive();
 
@@ -786,7 +807,12 @@ internal sealed partial class InvocationStateMachine
     // UI can label the entry, and is deliberately not part of CommandFields, so renaming a state
     // operation between attempts is not a journal mismatch.
 
-    public async ValueTask<T?> GetStateAsync<T>(string key, string? entryName, CancellationToken ct)
+    public ValueTask<T?> GetStateAsync<T>(string key, string? entryName, CancellationToken ct)
+    {
+        return HandlerWait.Of(GetStateCoreAsync<T>(key, entryName, ct));
+    }
+
+    private async ValueTask<T?> GetStateCoreAsync<T>(string key, string? entryName, CancellationToken ct)
     {
         EnsureActive();
 
@@ -902,7 +928,12 @@ internal sealed partial class InvocationStateMachine
         _stateIsPartial = false;
     }
 
-    public async ValueTask<string[]> GetStateKeysAsync(string? entryName, CancellationToken ct)
+    public ValueTask<string[]> GetStateKeysAsync(string? entryName, CancellationToken ct)
+    {
+        return HandlerWait.Of(GetStateKeysCoreAsync(entryName, ct));
+    }
+
+    private async ValueTask<string[]> GetStateKeysCoreAsync(string? entryName, CancellationToken ct)
     {
         EnsureActive();
 
@@ -966,7 +997,12 @@ internal sealed partial class InvocationStateMachine
 
     // ------- Sleep -------
 
-    public async ValueTask SleepAsync(TimeSpan duration, CancellationToken ct)
+    public ValueTask SleepAsync(TimeSpan duration, CancellationToken ct)
+    {
+        return HandlerWait.OfVoid(SleepCoreAsync(duration, ct));
+    }
+
+    private async ValueTask<bool> SleepCoreAsync(TimeSpan duration, CancellationToken ct)
     {
         EnsureActive();
 
@@ -976,7 +1012,7 @@ internal sealed partial class InvocationStateMachine
             // time is read from the clock and never compared, so a replay at another time matches.
             var replay = TakeReplayEntry(JournalEntryType.Sleep, CommandFields.None);
             _ = await AwaitReplayCompletionAsync(replay).ConfigureAwait(false);
-            return;
+            return true;
         }
 
         using var activity = StartOperationActivity("restate.sleep");
@@ -995,6 +1031,7 @@ internal sealed partial class InvocationStateMachine
 
         Log.AwaitingCompletion(Logger, InvocationId, (int)completionId);
         await tcs.Task.ConfigureAwait(false);
+        return true;
     }
 
     // ------- Signals and awakeables -------
@@ -1093,7 +1130,12 @@ internal sealed partial class InvocationStateMachine
 
     // ------- Promises -------
 
-    public async ValueTask<T> GetPromiseAsync<T>(string name, CancellationToken ct)
+    public ValueTask<T> GetPromiseAsync<T>(string name, CancellationToken ct)
+    {
+        return HandlerWait.Of(GetPromiseCoreAsync<T>(name, ct));
+    }
+
+    private async ValueTask<T> GetPromiseCoreAsync<T>(string name, CancellationToken ct)
     {
         EnsureActive();
 
@@ -1117,7 +1159,12 @@ internal sealed partial class InvocationStateMachine
         return Deserialize<T>(completion.Value);
     }
 
-    public async ValueTask<T?> PeekPromiseAsync<T>(string name, CancellationToken ct)
+    public ValueTask<T?> PeekPromiseAsync<T>(string name, CancellationToken ct)
+    {
+        return HandlerWait.Of(PeekPromiseCoreAsync<T>(name, ct));
+    }
+
+    private async ValueTask<T?> PeekPromiseCoreAsync<T>(string name, CancellationToken ct)
     {
         EnsureActive();
 

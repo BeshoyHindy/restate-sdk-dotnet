@@ -42,6 +42,7 @@ internal sealed partial class InvocationStateMachine : IDisposable
     private readonly CompletionManager<string> _namedSignals;
     private readonly InvocationJournal _journal = new();
     private readonly ProtocolReader _reader;
+    private readonly SuspensionNotice _suspension = new();
 
     // Signal indices 0-16 are reserved for protocol built-in signals (SIGNAL_UNKNOWN = 0,
     // CANCEL = 1, the rest held back for future built-ins); user signals (awakeables) start
@@ -85,9 +86,9 @@ internal sealed partial class InvocationStateMachine : IDisposable
         _reader = reader;
         _writer = writer;
 
-        _completions = new CompletionManager<int>(_arrivals);
-        _signalCompletions = new CompletionManager<int>(_arrivals);
-        _namedSignals = new CompletionManager<string>(_arrivals);
+        _completions = new CompletionManager<int>(_arrivals, _suspension);
+        _signalCompletions = new CompletionManager<int>(_arrivals, _suspension);
+        _namedSignals = new CompletionManager<string>(_arrivals, _suspension);
 
         JsonOptions = jsonOptions ?? JsonSerde.SerializerOptions;
         Logger = logger ?? NullLogger.Instance;
@@ -109,6 +110,9 @@ internal sealed partial class InvocationStateMachine : IDisposable
     ///     <see cref="SuspensionException" /> and the invocation suspends.
     /// </summary>
     public bool InputClosed { get; private set; }
+
+    /// <summary>Whether a wait that cannot end in this attempt threw into the handler, so the attempt has to suspend.</summary>
+    public bool ToldToSuspend => _suspension.Given;
 
     public string InvocationId { get; private set; } = "";
 
@@ -254,6 +258,12 @@ internal sealed partial class InvocationStateMachine : IDisposable
 
     private void EnsureActive()
     {
+        // The outcome of this attempt is decided, so its catch and finally blocks must have no effect.
+        if (JournalMismatch is { } mismatch)
+            throw mismatch;
+        if (ToldToSuspend)
+            throw new SuspensionException(_suspension);
+
         if (State is InvocationState.WaitingStart or InvocationState.Suspended or InvocationState.Closed)
             ThrowInvalidState(State, "perform operations");
     }

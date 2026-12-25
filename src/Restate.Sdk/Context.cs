@@ -350,7 +350,7 @@ public abstract class Context : IContext
     /// </summary>
     public virtual ValueTask<T[]> All<T>(params ReadOnlySpan<IDurableFuture<T>> futures)
     {
-        return AwaitAll(futures.ToArray());
+        return HandlerWait.Of(AwaitAll(futures.ToArray()));
 
         static async ValueTask<T[]> AwaitAll(IDurableFuture<T>[] inputs)
         {
@@ -401,7 +401,7 @@ public abstract class Context : IContext
         if (futures.Length == 0)
             throw new ArgumentException("No futures provided.", nameof(futures));
 
-        return AwaitRace(futures.ToArray());
+        return HandlerWait.Of(AwaitRace(futures.ToArray()));
 
         static async ValueTask<T> AwaitRace(IDurableFuture<T>[] inputs)
         {
@@ -431,7 +431,7 @@ public abstract class Context : IContext
     /// </exception>
     public virtual ValueTask<T> Any<T>(params ReadOnlySpan<IDurableFuture<T>> futures)
     {
-        return AwaitAny(futures.ToArray());
+        return HandlerWait.Of(AwaitAny(futures.ToArray()));
 
         static async ValueTask<T> AwaitAny(IDurableFuture<T>[] inputs)
         {
@@ -490,7 +490,7 @@ public abstract class Context : IContext
     /// </summary>
     public virtual ValueTask<SettledResult<T>[]> AllSettled<T>(params ReadOnlySpan<IDurableFuture<T>> futures)
     {
-        return AwaitAllSettled(futures.ToArray());
+        return HandlerWait.Of(AwaitAllSettled(futures.ToArray()));
 
         static async ValueTask<SettledResult<T>[]> AwaitAllSettled(IDurableFuture<T>[] inputs)
         {
@@ -557,7 +557,10 @@ public abstract class Context : IContext
                 }
 
             if (FindSuspension(error) is { } suspension)
+            {
+                suspension.Tell();
                 throw suspension;
+            }
 
             yield return (futures[next], error);
         }

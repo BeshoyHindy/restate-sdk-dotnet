@@ -250,6 +250,32 @@ var keys = await ctx.StateKeys("list-keys");
 See [Service Types](service-types.md) for complete virtual object and workflow examples,
 including workflow promises (`ctx.Promise<T>()`).
 
+## Cleanup Code and Suspension
+
+When a result can only arrive in a later attempt, the wait throws and the handler unwinds. The
+invocation then suspends, and a later attempt runs the handler again with the result. On AWS Lambda
+every such wait suspends; over HTTP it does after the server's inactivity timeout.
+
+`catch` and `finally` blocks run during the unwind, but they cannot affect the invocation: every
+context operation in them throws, a `Run` does not execute, and what the handler returns or throws is
+ignored. They take effect in the attempt in which the work really ends.
+
+```csharp
+await ctx.Run("lock", () => Lock());
+try
+{
+    await ctx.Sleep(TimeSpan.FromHours(1));
+    await ctx.Run("work", () => Work());
+}
+finally
+{
+    await ctx.Run("unlock", () => Unlock()); // runs once, after the work
+}
+```
+
+Code that does not go through the context runs on every unwind. Put side effects in `Run`, and catch
+`TerminalException` rather than `Exception` where only a failure of the operation is meant.
+
 ## Deterministic Utilities
 
 ```csharp

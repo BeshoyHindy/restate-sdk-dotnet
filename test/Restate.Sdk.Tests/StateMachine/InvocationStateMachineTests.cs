@@ -2259,6 +2259,30 @@ public class InvocationStateMachineTests : IDisposable
         await Assert.ThrowsAsync<SuspensionException>(() => late.Task);
     }
 
+    [Theory]
+    [InlineData("State")]
+    [InlineData("StateKeys")]
+    [InlineData("Promise")]
+    [InlineData("PeekPromise")]
+    public async Task InputEof_KeyedWaitThrowsIntoTheHandler_LaterOperationsThrowToo(string wait)
+    {
+        using var sm = CreateSm();
+        sm.Initialize("inv-1", "key", 0, 0, stateIsPartial: true);
+        _inbound.Writer.Complete();
+        await sm.ProcessIncomingMessagesAsync(CancellationToken.None);
+
+        Task pending = wait switch
+        {
+            "State" => sm.GetStateAsync<string>("status", null, CancellationToken.None).AsTask(),
+            "StateKeys" => sm.GetStateKeysAsync(null, CancellationToken.None).AsTask(),
+            "Promise" => sm.GetPromiseAsync<string>("approval", CancellationToken.None).AsTask(),
+            _ => sm.PeekPromiseAsync<string>("approval", CancellationToken.None).AsTask()
+        };
+
+        await Assert.ThrowsAsync<SuspensionException>(() => pending);
+        Assert.Throws<SuspensionException>(() => sm.ClearState("status"));
+    }
+
     [Fact]
     public async Task ProcessIncomingMessages_ReaderFault_PoisonsPendingWaits()
     {
