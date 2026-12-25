@@ -100,4 +100,43 @@ public class RestateJsonTests
 
         Assert.Equal("""{"name":"property"}""", JsonSerializer.Serialize(new FieldAndProperty(), options));
     }
+
+    /// <summary>A user's context has no metadata for what the SDK itself stores, such as the time of Now.</summary>
+    [Theory]
+    [InlineData(typeof(DateTimeOffset), "\"2026-12-25T10:00:00+01:00\"")]
+    [InlineData(typeof(bool), "true")]
+    [InlineData(typeof(int?), "7")]
+    [InlineData(typeof(int?), "null")]
+    [InlineData(typeof(Guid), "\"1efc47f3-ca02-424a-a6c5-a1f61e4b879c\"")]
+    [InlineData(typeof(string[]), """["a","b"]""")]
+    public void SimpleTypes_NeedNoMetadataInTheUsersContext(Type type, string json)
+    {
+        var options = RestateJson.Build(TupleJsonContext.Default.Options);
+
+        Assert.Equal(json, JsonSerializer.Serialize(JsonSerializer.Deserialize(json, type, options), type, options));
+    }
+
+    [Fact]
+    public void SimpleTypes_FollowTheUsersConverters()
+    {
+        var options = RestateJson.Build(new JsonSerializerOptions(TupleJsonContext.Default.Options)
+        {
+            Converters = { new YesNoConverter() }
+        });
+
+        Assert.Equal("\"yes\"", JsonSerializer.Serialize(true, options));
+    }
+
+    private sealed class YesNoConverter : JsonConverter<bool>
+    {
+        public override bool Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            return reader.GetString() == "yes";
+        }
+
+        public override void Write(Utf8JsonWriter writer, bool value, JsonSerializerOptions options)
+        {
+            writer.WriteStringValue(value ? "yes" : "no");
+        }
+    }
 }

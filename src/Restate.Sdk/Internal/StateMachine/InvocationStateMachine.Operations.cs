@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using System.Runtime.ExceptionServices;
 using System.Text;
+using System.Text.Json;
 using Restate.Sdk.Internal.Journal;
 using Restate.Sdk.Internal.Protocol;
+using Restate.Sdk.Internal.Serde;
 using Gen = Restate.Sdk.Internal.Protocol.Generated;
 
 namespace Restate.Sdk.Internal.StateMachine;
@@ -938,7 +940,7 @@ internal sealed partial class InvocationStateMachine
 
             var replayCompletion = await AwaitReplayCompletionAsync(replay).ConfigureAwait(false);
             replayCompletion.ThrowIfFailure();
-            return Deserialize<string[]>(replayCompletion.Value) ?? [];
+            return DeserializeStateKeys(replayCompletion.Value);
         }
 
         // Eager path: a complete local view knows the full key set. The read is journaled as a
@@ -976,7 +978,13 @@ internal sealed partial class InvocationStateMachine
         Log.AwaitingCompletion(Logger, InvocationId, (int)completionId);
         var completion = await tcs.Task.ConfigureAwait(false);
         completion.ThrowIfFailure();
-        return Deserialize<string[]>(completion.Value) ?? [];
+        return DeserializeStateKeys(completion.Value);
+    }
+
+    /// <summary>Reads what <see cref="ProtobufCodec.ParseCompletionNotification" /> made of the keys.</summary>
+    private static string[] DeserializeStateKeys(ReadOnlyMemory<byte> json)
+    {
+        return json.IsEmpty ? [] : JsonSerializer.Deserialize(json.Span, SdkJsonContext.Default.StringArray) ?? [];
     }
 
     // ------- Sleep -------

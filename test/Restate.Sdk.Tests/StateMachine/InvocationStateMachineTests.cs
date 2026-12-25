@@ -2,6 +2,7 @@ using System.IO.Pipelines;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Google.Protobuf;
 using Restate.Sdk.Internal.Journal;
 using Restate.Sdk.Internal.Protocol;
@@ -982,6 +983,27 @@ public class InvocationStateMachineTests : IDisposable
 
         var frames = await DrainOutboundAsync();
         Assert.Equal(MessageType.GetLazyStateKeysCommand, Assert.Single(frames).Type);
+    }
+
+    /// <summary>State keys are the SDK's own data, so the user's JSON metadata need not know string[].</summary>
+    [Fact]
+    public async Task GetStateKeysAsync_NeedsNoJsonMetadataFromTheUser()
+    {
+        using var sm = new InvocationStateMachine(_reader, _writer,
+            new JsonSerializerOptions { TypeInfoResolver = JsonTypeInfoResolver.Combine() });
+        sm.Initialize("inv-1", "key-1", 0, 0, initialState: null, stateIsPartial: true);
+        var incoming = sm.ProcessIncomingMessagesAsync(CancellationToken.None);
+
+        var pending = sm.GetStateKeysAsync(null, CancellationToken.None).AsTask();
+        await WriteInboundAsync(MessageType.GetLazyStateKeysCompletion, new Gen.GetLazyStateKeysCompletionNotificationMessage
+        {
+            CompletionId = 0,
+            StateKeys = new Gen.StateKeys { Keys = { ByteString.CopyFromUtf8("a"), ByteString.CopyFromUtf8("b") } }
+        }.ToByteArray());
+
+        Assert.Equal(["a", "b"], await pending.WaitAsync(TimeSpan.FromSeconds(5)));
+        await _inbound.Writer.CompleteAsync();
+        await incoming;
     }
 
     [Fact]
