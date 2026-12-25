@@ -5,6 +5,7 @@ namespace Restate.Sdk.Internal.Journal;
 internal sealed class InvocationJournal : IDisposable
 {
     private const int DefaultCapacity = 4;
+    private const int MaxInitialCapacity = 1024;
 
     private JournalEntry[] _entries;
     private List<byte[]>? _pooledBuffers;
@@ -79,8 +80,12 @@ internal sealed class InvocationJournal : IDisposable
     {
         KnownEntries = knownEntries;
         ReplayBoundary = knownEntries;
-        if (knownEntries > _entries.Length)
-            Grow(knownEntries);
+
+        // The count is a claim made before any entry arrived, so it reserves only so much. The
+        // journal grows with the entries that do arrive.
+        var capacity = Math.Min(knownEntries, MaxInitialCapacity);
+        if (capacity > _entries.Length)
+            Grow(capacity);
     }
 
     /// <summary>
