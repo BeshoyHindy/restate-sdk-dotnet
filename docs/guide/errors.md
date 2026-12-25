@@ -103,7 +103,7 @@ public interface IBookingApi
 
 ## Cancel
 
-You can cancel an invocation in the Restate UI, from another handler with `ctx.CancelInvocation(id)`, or with the [client](client.md#cancel). The next wait in the handler then throws a `TerminalException` with code 409, so the `catch` block above undoes the steps. Every later wait throws the same error, but `Run` still works. A result that arrived before the cancellation still counts. A call, a sleep or a signal that ends after it throws the 409 on every attempt.
+You can cancel an invocation in the Restate UI, from another handler with `ctx.CancelInvocation(id)`, or with the [client](client.md#cancel). The next wait in the handler then throws a `TerminalException` with code 409, so the `catch` block above undoes the steps. Every later wait throws the same error. So does `Send`, although the message goes out, and so does a read of state that is not loaded yet. Use `Run` for the undo steps: it still works. A result that arrived before the cancellation still counts. A call, a sleep or a signal that ends after it throws the 409 on every attempt.
 
 A step that is running is not interrupted: the handler learns of the cancellation when the step is done and it waits again.
 

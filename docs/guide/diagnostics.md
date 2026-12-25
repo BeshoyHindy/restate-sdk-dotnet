@@ -6,7 +6,7 @@ The source generator in `Restate.Sdk` checks your services when you build. Each 
 
 Severity: Warning
 
-A handler has more than one input. Restate sends one value to a handler, so only the first parameter gets it.
+A handler has more than one input. Restate sends one value to a handler, so nothing fills the others. Unless they are optional, the build also fails, with error CS7036 in a generated file.
 
 Wrong: `public Task<string> Greet(Context ctx, string first, string last)`. Put the values into one type.
 
@@ -27,7 +27,7 @@ public record FullName(string First, string Last);
 
 Severity: Warning
 
-A handler has no context. Without it the handler cannot run steps, and everything it does is repeated on a retry.
+A handler has no context. Without it the handler cannot run steps. The build also fails, with error CS1501 in a generated file.
 
 Wrong: `public Task<string> Greet(string name)`. Add the context as the first parameter.
 
