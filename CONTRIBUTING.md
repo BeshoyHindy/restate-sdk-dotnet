@@ -5,7 +5,7 @@ Thank you for your interest in contributing! This is a community-driven project 
 ## Prerequisites
 
 - [.NET 10.0 SDK](https://dotnet.microsoft.com/download) or later
-- [Restate Server](https://restate.dev/get-restate/) (for end-to-end testing)
+- [Restate Server](https://docs.restate.dev/installation) (for end-to-end testing)
 
 ## Building
 
@@ -54,6 +54,7 @@ src/
 test/
 ├── Restate.Sdk.Tests/        Core SDK tests
 ├── Restate.Sdk.Generators.Tests/  Generator tests
+├── Restate.Sdk.Testing.Containers.Tests/  Container harness tests (need Docker)
 ├── Restate.Sdk.Docs.Tests/   Compiles the C# blocks of the README and the guide
 └── Restate.Sdk.Benchmarks/   BenchmarkDotNet microbenchmarks
 test-services/                 Services for the Restate conformance suite

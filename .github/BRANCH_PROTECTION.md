@@ -12,6 +12,7 @@ sync when settings change.
   - `Format Check`
   - `Integration Test`
   - `analyze` (CodeQL)
+  - `Validate PR title`
 - Linear history required — squash merge is the only enabled merge method, so PR titles
   become commit subjects (use conventional-commit titles: `feat:`, `fix:`, `docs:`, ...).
 - Force pushes and branch deletion on `main` are blocked.
@@ -27,7 +28,7 @@ gh api repos/BeshoyHindy/restate-sdk-dotnet/branches/main/protection -X PUT --in
 {
   "required_status_checks": {
     "strict": true,
-    "contexts": ["Build & Test", "Format Check", "Integration Test", "analyze"]
+    "contexts": ["Build & Test", "Format Check", "Integration Test", "analyze", "Validate PR title"]
   },
   "enforce_admins": true,
   "required_pull_request_reviews": null,

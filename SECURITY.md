@@ -28,6 +28,5 @@ Areas of particular interest for this SDK:
 
 ## Scope
 
-This policy covers the packages published from this repository: `Restate.Sdk`,
-`Restate.Sdk.Testing`, and `Restate.Sdk.Lambda`. Vulnerabilities in the Restate
+This policy covers every package published from this repository. Vulnerabilities in the Restate
 server itself should be reported to the [Restate project](https://github.com/restatedev/restate/security).
