@@ -69,7 +69,7 @@ internal static class ProtobufCodec
         Dictionary<string, string>? headers = null;
         if (msg.Headers.Count > 0)
         {
-            headers = new Dictionary<string, string>(msg.Headers.Count);
+            headers = new Dictionary<string, string>(msg.Headers.Count, StringComparer.OrdinalIgnoreCase);
             foreach (var h in msg.Headers)
                 headers[h.Key] = h.Value;
         }

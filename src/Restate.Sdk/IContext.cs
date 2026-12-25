@@ -36,7 +36,7 @@ public interface IContext
     /// </summary>
     ILogger Logger => NullLogger.Instance;
 
-    /// <summary>Request headers from the original invocation.</summary>
+    /// <summary>Request headers from the original invocation. Names are found without regard to case.</summary>
     IReadOnlyDictionary<string, string> Headers { get; }
 
     /// <summary>Cancellation token that fires when the invocation is aborted.</summary>

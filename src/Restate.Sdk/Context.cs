@@ -37,7 +37,7 @@ public abstract class Context : IContext
     /// </summary>
     public virtual ILogger Logger => NullLogger.Instance;
 
-    /// <summary>Request headers from the original invocation.</summary>
+    /// <summary>Request headers from the original invocation. Names are found without regard to case.</summary>
     public abstract IReadOnlyDictionary<string, string> Headers { get; }
 
     /// <summary>Unique identifier of the current invocation.</summary>
