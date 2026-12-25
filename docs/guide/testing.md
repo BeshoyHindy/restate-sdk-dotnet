@@ -167,7 +167,7 @@ Disposing the harness does not wait for open invocations. It cuts them off.
 
 `RestateTestHarnessOptions` has two settings:
 
-- `Image`: the server image. The default, `RestateBuilder.RestateImage`, is the version this package was tested with, and moves with its patch releases. Set a full version to keep it fixed, for example `docker.restate.dev/restatedev/restate:1.8.2`.
+- `Image`: the server image. The default, `RestateBuilder.RestateImage`, is the version this package was tested with, and moves with its patch releases. To keep it fixed, set `docker.restate.dev/restatedev/restate` with a full version as its tag.
 - `StartupTimeout`: two minutes by default.
 
 If the start fails, `StartAsync` throws one of these:
