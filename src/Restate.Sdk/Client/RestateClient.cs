@@ -2,12 +2,14 @@ using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net.Http.Json;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.DependencyInjection;
 using Restate.Sdk.Internal;
+using Restate.Sdk.Internal.Serde;
 
 namespace Restate.Sdk.Client;
 
@@ -48,6 +50,12 @@ public sealed class RestateClient : IDisposable
     /// <summary>The characters of an awakeable or signal id: URL-safe base64, with or without padding.</summary>
     private static readonly SearchValues<char> s_signalIdCharacters =
         SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_=");
+
+    /// <summary>
+    ///     The options each set of user options turns into. Clients that share options share the
+    ///     type metadata cached with them, so a client per request does not build it again.
+    /// </summary>
+    private static readonly ConditionalWeakTable<JsonSerializerOptions, JsonSerializerOptions> s_preparedOptions = [];
 
     private static JsonSerializerOptions? s_reflectionJsonOptions;
     private readonly Uri? _adminAddress;
@@ -287,19 +295,29 @@ public sealed class RestateClient : IDisposable
     [RequiresDynamicCode(ReflectionJsonMessage)]
     private JsonSerializerOptions GetReflectionJsonOptions()
     {
-        if (_reflectionJsonOptions is not null) return _reflectionJsonOptions;
+        if (_reflectionJsonOptions is not null)
+            return s_preparedOptions.GetValue(_reflectionJsonOptions, PrepareUserOptions);
 
         return s_reflectionJsonOptions ??= CreateReflectionJsonOptions();
 
         [RequiresUnreferencedCode(ReflectionJsonMessage)]
         [RequiresDynamicCode(ReflectionJsonMessage)]
+        static JsonSerializerOptions PrepareUserOptions(JsonSerializerOptions options)
+        {
+            // The client works on a copy, so a later change must fail instead of being ignored.
+            options.MakeReadOnly(populateMissingResolver: true);
+            return RestateJson.Build(options);
+        }
+
+        [RequiresUnreferencedCode(ReflectionJsonMessage)]
+        [RequiresDynamicCode(ReflectionJsonMessage)]
         static JsonSerializerOptions CreateReflectionJsonOptions()
         {
-            var options = new JsonSerializerOptions
+            var options = RestateJson.Build(new JsonSerializerOptions
             {
                 PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
                 TypeInfoResolver = new DefaultJsonTypeInfoResolver()
-            };
+            });
             options.MakeReadOnly();
             return options;
         }

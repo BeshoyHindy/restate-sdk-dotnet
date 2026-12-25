@@ -308,6 +308,29 @@ public class RestateClientTests
         Assert.Equal("hello Ada", response.Message);
     }
 
+    public static TheoryData<RestateClientOptions?, string> ValueTupleOptions => new()
+    {
+        { null, """{"item1":42,"item2":"order"}""" },
+        { new RestateClientOptions(), """{"item1":42,"item2":"order"}""" },
+        {
+            new RestateClientOptions { JsonSerializerOptions = JsonSerializerOptions.Default },
+            """{"Item1":42,"Item2":"order"}"""
+        }
+    };
+
+    [Theory]
+    [MemberData(nameof(ValueTupleOptions))]
+    public async Task Reflection_ValueTuple_KeepsItsElements(RestateClientOptions? options, string json)
+    {
+        var (client, handler) = CreateClient(options);
+        handler.ResponseBody = json;
+
+        var response = await client.Service("Orders").Call<(int, string)>("Echo", (42, "order"));
+
+        Assert.Equal(json, handler.LastRequestBody);
+        Assert.Equal((42, "order"), response);
+    }
+
     [Fact]
     public async Task TypeInfoOverloads_IgnoreReflectionJsonOptions()
     {

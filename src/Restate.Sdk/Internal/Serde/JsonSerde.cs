@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using Restate.Sdk.Internal.Serde;
 
 // ReSharper disable once CheckNamespace — public API referenced by source-generated code as global::Restate.Sdk.JsonSerde
 namespace Restate.Sdk
@@ -18,7 +19,7 @@ namespace Restate.Sdk
         Justification = "Default used only as fallback; source-generated context replaces it in AOT scenarios.")]
     public static class JsonSerde
     {
-        private static JsonSerializerOptions _options = JsonSerializerOptions.Default;
+        private static JsonSerializerOptions _options = RestateJson.Build(JsonSerializerOptions.Default);
 
         /// <summary>Returns the configured <see cref="JsonSerializerOptions" /> used by the SDK.</summary>
         [EditorBrowsable(EditorBrowsableState.Never)]
@@ -27,11 +28,12 @@ namespace Restate.Sdk
         /// <summary>
         ///     Configures the default serializer options. Called by generated code
         ///     to wire in source-generated <c>JsonSerializerContext</c> for AOT compatibility.
+        ///     The SDK works on a copy, so later changes to <paramref name="options" /> have no effect.
         /// </summary>
         [EditorBrowsable(EditorBrowsableState.Never)]
         public static void Configure(JsonSerializerOptions options)
         {
-            Volatile.Write(ref _options, options);
+            Volatile.Write(ref _options, RestateJson.Build(options));
         }
     }
 }

@@ -19,6 +19,7 @@ public sealed class StoredPreferences
 public class StoredValuesObject
 {
     private static readonly StateKey<StoredPreferences> Preferences = new("preferences");
+    private static readonly StateKey<(int Id, string? Name)> Order = new("order");
 
     [Handler]
     public async Task<StoredPreferences> ClearPreferences(ObjectContext ctx)
@@ -33,6 +34,21 @@ public class StoredValuesObject
     {
         var stored = (await ctx.Get(Preferences))!;
         return $"theme={stored.Theme ?? "null"} hasLimit={stored.Limit.HasValue}";
+    }
+
+    [Handler]
+    public async Task<(int Id, string? Name)> CreateOrder(ObjectContext ctx)
+    {
+        (int Id, string? Name) order = (42, null);
+        ctx.Set(Order, order);
+        return await ctx.Run("create", () => order);
+    }
+
+    [Handler]
+    public async Task<string> DescribeOrder(ObjectContext ctx)
+    {
+        var (id, name) = await ctx.Get(Order);
+        return $"id={id} name={name ?? "null"}";
     }
 }
 
@@ -73,6 +89,45 @@ public class StoredValueTests
         Assert.Equal("\"theme=dark hasLimit=True\"", Output(frames));
     }
 
+    [Fact]
+    public async Task ValueTuple_IsStoredWithItsElements()
+    {
+        const string expected = """{"item1":42,"item2":null}""";
+
+        var frames = await InvokeAsync("CreateOrder");
+
+        Assert.Equal(expected, StateWritten(frames));
+        Assert.Equal(expected, RunResult(frames));
+        Assert.Equal(expected, Output(frames));
+    }
+
+    [Theory]
+    [InlineData("""{"item1":42,"item2":"order"}""", "\"id=42 name=order\"")]
+    [InlineData("{}", "\"id=0 name=null\"")] // The form 0.5.0 stored: the elements are lost, but the state reads.
+    public async Task ValueTuple_ReadsBack(string stored, string expected)
+    {
+        Assert.Equal(expected, Output(await InvokeAsync("DescribeOrder", ("order", stored))));
+    }
+
+    [Fact]
+    public async Task ValueTuple_IsTheSameWhenItsRunIsReplayed()
+    {
+        var first = await InvokeAsync("CreateOrder");
+
+        var replay = await InvokeAsync("CreateOrder", [
+            (MessageType.SetStateCommand, Payload(first, MessageType.SetStateCommand)),
+            (MessageType.RunCommand, Payload(first, MessageType.RunCommand)),
+            (MessageType.RunCompletion, new Gen.RunCompletionNotificationMessage
+            {
+                CompletionId = 1,
+                Value = new Gen.Value { Content = ByteString.CopyFromUtf8(RunResult(first)) }
+            }.ToByteArray())
+        ]);
+
+        Assert.DoesNotContain(replay, f => f.Type == MessageType.ProposeRunCompletion);
+        Assert.Equal("""{"item1":42,"item2":null}""", Output(replay));
+    }
+
     private static string StateWritten(List<(MessageType Type, byte[] Payload)> frames)
     {
         return Gen.SetStateCommandMessage.Parser.ParseFrom(Payload(frames, MessageType.SetStateCommand))
@@ -96,14 +151,20 @@ public class StoredValueTests
         return Assert.Single(frames, f => f.Type == type).Payload;
     }
 
-    private static async Task<List<(MessageType Type, byte[] Payload)>> InvokeAsync(
+    private static Task<List<(MessageType Type, byte[] Payload)>> InvokeAsync(
         string handlerName, params (string Key, string Json)[] state)
+    {
+        return InvokeAsync(handlerName, [], state);
+    }
+
+    private static async Task<List<(MessageType Type, byte[] Payload)>> InvokeAsync(
+        string handlerName, (MessageType Type, byte[] Payload)[] journal, params (string Key, string Json)[] state)
     {
         var start = new Gen.StartMessage
         {
             Id = ByteString.CopyFromUtf8("stored-values"),
             DebugId = "stored-values",
-            KnownEntries = 1,
+            KnownEntries = 1 + (uint)journal.Length,
             Key = "k",
             RandomSeed = 1
         };
@@ -115,8 +176,11 @@ public class StoredValueTests
             });
 
         var request = new MemoryStream();
-        WriteFrame(request, MessageType.Start, start);
-        WriteFrame(request, MessageType.InputCommand, new Gen.InputCommandMessage { Value = new Gen.Value() });
+        WriteFrame(request, MessageType.Start, start.ToByteArray());
+        WriteFrame(request, MessageType.InputCommand,
+            new Gen.InputCommandMessage { Value = new Gen.Value() }.ToByteArray());
+        foreach (var (type, payload) in journal)
+            WriteFrame(request, type, payload);
         request.Position = 0;
 
         var response = new MemoryStream();
@@ -133,9 +197,8 @@ public class StoredValueTests
         return ReadFrames(response.ToArray());
     }
 
-    private static void WriteFrame(MemoryStream stream, MessageType type, IMessage message)
+    private static void WriteFrame(MemoryStream stream, MessageType type, byte[] payload)
     {
-        var payload = message.ToByteArray();
         Span<byte> header = stackalloc byte[MessageHeader.Size];
         MessageHeader.Create(type, MessageFlags.None, (uint)payload.Length).Write(header);
         stream.Write(header);

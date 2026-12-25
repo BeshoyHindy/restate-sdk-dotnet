@@ -292,3 +292,13 @@ negotiation range and the single vendored proto; this entry amends only its last
 **Alternatives:**
 - Send the raw path with `UriCreationOptions.DangerousDisablePathAndQueryCanonicalization`: rejected; it reaches the key `..`, but a gateway that normalizes paths would still send the request elsewhere
 - Escape the signal id: rejected for the reason in #21
+
+## 25. Value Tuples Are Stored as Objects with Their Element Fields
+
+**Decision:** A value tuple is written as `{"item1":42,"item2":"order"}`, in state, in the journal, in payloads and by `RestateClient`. The names follow the naming policy of the JSON options. From the eighth element on, the values are in a nested `rest` object. A resolver adds the fields for value tuples only. This form is stored, so it must stay readable.
+
+**Context:** System.Text.Json leaves out fields, and a value tuple has nothing else, so every tuple was stored as `{}`.
+
+**Alternatives:**
+- `IncludeFields = true` for every type: rejected; stored values of classes would grow by their public fields, and a class with a field `name` beside a property `Name` would throw
+- JSON arrays: rejected; they need one converter per arity, created at run time, which NativeAOT does not allow
