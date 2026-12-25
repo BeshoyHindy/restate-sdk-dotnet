@@ -132,6 +132,10 @@ public abstract class Context : IContext
     public abstract ValueTask<T> Run<T>(string name, Func<T> action, RetryPolicy retryPolicy);
 
     /// <summary>Calls a handler on a stateless service and awaits its response.</summary>
+    /// <remarks>
+    ///     If the request is a string, use <c>Call&lt;string, TResponse&gt;(service, handler, request)</c>.
+    ///     With one type argument C# reads three strings as service, key and handler.
+    /// </remarks>
     public abstract ValueTask<TResponse> Call<TResponse>(string service, string handler, object? request = null);
 
     /// <summary>Calls a handler on a keyed virtual object or workflow and awaits its response.</summary>
@@ -164,6 +168,10 @@ public abstract class Context : IContext
     public abstract ValueTask CancelInvocation(string invocationId);
 
     /// <summary>Sends a one-way invocation to a stateless service. Returns a handle to track the invocation.</summary>
+    /// <remarks>
+    ///     If the request is a string, use <c>Send&lt;string&gt;(service, handler, request)</c>.
+    ///     Without the type argument C# can read a string request as the handler name.
+    /// </remarks>
     public abstract ValueTask<InvocationHandle> Send(string service, string handler, object? request = null,
         TimeSpan? delay = null, string? idempotencyKey = null);
 
@@ -309,6 +317,10 @@ public abstract class Context : IContext
     ///     Calls a handler and returns a non-blocking future instead of awaiting the result.
     ///     Use with combinators for concurrent fan-out patterns.
     /// </summary>
+    /// <remarks>
+    ///     If the request is a string, use the generated typed client, or cast the request to <see cref="object" />.
+    ///     Otherwise C# reads three strings as service, key and handler.
+    /// </remarks>
     public abstract IDurableFuture<TResponse> CallFuture<TResponse>(string service, string handler,
         object? request = null);
 

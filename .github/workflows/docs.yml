@@ -6,6 +6,8 @@ on:
     paths:
       - 'docs/**'
       - 'src/**'
+      - 'README.md'
+      - '.config/dotnet-tools.json'
       - '.github/workflows/docs.yml'
   workflow_dispatch:
 
@@ -29,11 +31,10 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Install docfx
-        run: dotnet tool update -g docfx
-
       - name: Build docs
-        run: docfx docs/docfx.json
+        run: |
+          dotnet tool restore
+          dotnet docfx docs/docfx.json --warningsAsErrors
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1

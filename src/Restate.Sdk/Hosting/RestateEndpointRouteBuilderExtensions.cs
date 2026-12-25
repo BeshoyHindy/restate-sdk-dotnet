@@ -66,11 +66,7 @@ public static class RestateEndpointRouteBuilderExtensions
     ///     Maps Restate discovery and invocation endpoints.
     ///     Requires prior registration via <see cref="RestateServiceCollectionExtensions.AddRestate" />.
     /// </summary>
-    /// <example>
-    ///     <code>
-    /// app.MapRestate();
-    /// </code>
-    /// </example>
+    /// <seealso href="https://beshoyhindy.github.io/restate-sdk-dotnet/guide/hosting.html#aspnet-core">Hosting guide</seealso>
     public static IEndpointRouteBuilder MapRestate(this IEndpointRouteBuilder endpoints)
     {
         var registry = endpoints.ServiceProvider.GetRequiredService<ServiceRegistry>();

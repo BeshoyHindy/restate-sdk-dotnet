@@ -1,18 +1,20 @@
-- name: Getting Started
+- name: Getting started
   href: getting-started.md
-- name: Service Types
+- name: Service types
   href: service-types.md
-- name: Durable Building Blocks
+- name: Durable building blocks
   href: durable-building-blocks.md
-- name: Scope and Limit Key
+- name: Errors
+  href: errors.md
+- name: Hosting
+  href: hosting.md
+- name: Client
+  href: client.md
+- name: Scope and limit key
   href: scope-and-limit-key.md
-- name: Ingress Client Errors
-  href: ingress-errors.md
 - name: Testing
   href: testing.md
-- name: Integration Testing with Testcontainers
-  href: testcontainers.md
-- name: Request Identity Verification
+- name: Request identity
   href: request-identity.md
 - name: Telemetry
   href: telemetry.md
@@ -20,3 +22,5 @@
   href: lambda.md
 - name: Native AOT
   href: native-aot.md
+- name: Diagnostics
+  href: diagnostics.md

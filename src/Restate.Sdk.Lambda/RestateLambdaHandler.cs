@@ -20,17 +20,7 @@ namespace Restate.Sdk;
 ///     Base class for Restate Lambda handlers. Subclass and override <see cref="Register" />
 ///     to bind your services, then reference this as your Lambda function handler.
 /// </summary>
-/// <example>
-///     <code>
-/// public class Handler : RestateLambdaHandler
-/// {
-///     public override void Register()
-///     {
-///         Bind&lt;GreeterService&gt;();
-///     }
-/// }
-/// </code>
-/// </example>
+/// <seealso href="https://beshoyhindy.github.io/restate-sdk-dotnet/guide/lambda.html">AWS Lambda guide</seealso>
 public abstract class RestateLambdaHandler
 {
     private static readonly TimeSpan LambdaTimeoutMargin = TimeSpan.FromMilliseconds(500);

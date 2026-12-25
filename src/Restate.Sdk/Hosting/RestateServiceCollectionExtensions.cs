@@ -16,11 +16,7 @@ public static class RestateServiceCollectionExtensions
     /// <summary>
     ///     Adds Restate services to the dependency injection container.
     /// </summary>
-    /// <example>
-    ///     <code>
-    /// builder.Services.AddRestate(opts =&gt; opts.AddService&lt;GreeterService&gt;());
-    /// </code>
-    /// </example>
+    /// <seealso href="https://beshoyhindy.github.io/restate-sdk-dotnet/guide/hosting.html#aspnet-core">Hosting guide</seealso>
     [RequiresUnreferencedCode("AddRestate uses reflection-based DI registration.")]
     public static IServiceCollection AddRestate(
         this IServiceCollection services,

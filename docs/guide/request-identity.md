@@ -1,9 +1,7 @@
-# Request Identity Verification
+# Request identity
 
-A Restate Endpoint is an ordinary HTTP server: whatever can reach it can drive your handlers.
-Request identity closes that gap. The Restate server signs every request it sends to the
-Endpoint with an Ed25519 key, and the SDK verifies that signature before the request reaches
-routing.
+Anything that can reach your service over HTTP can run your handlers. With request identity, Restate
+signs each request with an Ed25519 key, and the SDK checks the signature before it runs a handler.
 
 Verification is opt-in. Configure at least one public key and every request to `/discover` and
 `/invoke/{service}/{handler}` must be signed; configure none and requests are not verified at all.
@@ -30,6 +28,8 @@ await RestateHost.CreateBuilder()
 ASP.NET Core:
 
 ```csharp
+using Restate.Sdk.Hosting;
+
 var builder = WebApplication.CreateBuilder(args);
 
 var identityKeys = builder.Configuration.GetSection("Restate:IdentityKeys").Get<string[]>() ?? [];
@@ -95,17 +95,17 @@ are all rejected. The JWT then has to satisfy all of the following.
 - The Ed25519 signature verifies against that key.
 - The payload carries both `exp` and `nbf`, and they bracket the current time. There is no
   clock-skew allowance, so the Endpoint's clock has to track the Restate server's.
-- The payload's `aud` names the requested path (see below). A single-element array is accepted;
-  a multi-element `aud` is not.
+- The payload's `aud` is the path of the request without your prefix (see below). A
+  single-element array is accepted; a multi-element `aud` is not.
 
-Verification never throws: any malformed token is simply a failed verification.
+A token that cannot be read fails the check. The check never throws.
 
 ## Rejection is early and silent
 
-The identity check runs before anything else touches the request — before routing, before
-discovery, before the service registry is consulted. A request that fails it gets `401
-Unauthorized` with an empty body, so an unsigned probe cannot tell an existing handler from a
-missing one: `POST /invoke/Unknown/Handler` is a `401` when unsigned and a `404` once signed.
+The identity check runs before the SDK does anything else with the request: before discovery, and
+before it looks for the handler. A request that fails it gets `401 Unauthorized` with an empty body,
+so an unsigned probe cannot tell an existing handler from a missing one: `POST
+/invoke/Unknown/Handler` is a `401` when unsigned and a `404` once signed.
 
 Repeated identity headers are rejected too. Two `x-restate-signature-scheme` values are ambiguous,
 and the SDK refuses rather than picking one.
@@ -118,6 +118,11 @@ prefix, and the SDK does not expect it. This holds for `UsePathBase`, for `MapGr
 proxy that adds or removes a prefix.
 
 ```csharp
+using Restate.Sdk.Hosting;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddRestate(options => options.AddService<GreeterService>());
+
 var app = builder.Build();
 app.MapGroup("/restate").MapRestate();
 await app.RunAsync();
@@ -133,7 +138,7 @@ matched case-insensitively, because API Gateway's header casing varies.
 
 Configure no keys. A Restate server that is not signing its requests leaves them unsigned, and an
 Endpoint with no keys accepts them — exactly the behaviour the
-[Getting Started](getting-started.md) quick start relies on.
+[README](https://github.com/BeshoyHindy/restate-sdk-dotnet#run-your-first-service) relies on.
 
 Drive that from configuration rather than from an `#if DEBUG`: bind the key list as in the
 ASP.NET Core sample above, leave `Restate:IdentityKeys` out of `appsettings.Development.json`, and

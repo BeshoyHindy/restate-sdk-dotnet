@@ -1,301 +1,241 @@
-# Durable Building Blocks
+# Durable building blocks
 
-The `Context` object provides durable operations that are automatically journaled and replayed.
+A handler does its work through its context. Restate stores the result of each operation in the journal of the invocation. When Restate runs the handler again, the finished operations return their stored results, and the handler goes on where it stopped.
 
-## Side Effects
+Use a context, and the futures it gives you, from one thread at a time. Do not use `Task.WhenAll` or `Task.WhenAny` on them: that changes the order of the journal. Use the [combinators](#futures).
 
-```csharp
-// Side effects (journaled, replayed on retries)
-var result = await ctx.Run("name", async () => await FetchDataAsync());
-var value = await ctx.Run("name", () => ComputeSync());
-await ctx.Run("name", () => stream.WriteAsync(data)); // Run awaits a Task or ValueTask
+## Run a step
 
-// Side effects with retry policy (custom backoff per operation)
-var data = await ctx.Run("fetch", async () => await FetchDataAsync(),
-    RetryPolicy.FixedAttempts(5));
-var computed = await ctx.Run("compute", () => ComputeSync(),
-    RetryPolicy.Default);
-await ctx.Run("fire-and-forget", async () => await NotifyAsync(),
-    new RetryPolicy
-    {
-        InitialDelay = TimeSpan.FromSeconds(1),
-        ExponentiationFactor = 3.0,
-        MaxDelay = TimeSpan.FromSeconds(30),
-        MaxAttempts = 10,
-        MaxDuration = TimeSpan.FromMinutes(5)
-    });
+`Run` executes your code and stores its result.
+
+```csharp fragment
+var http = new HttpClient();
+
+var page = await ctx.Run("load page", () => http.GetStringAsync("https://example.com"));
+var id = await ctx.Run("create id", () => Guid.NewGuid());
 ```
 
-A `Run` result is the object the action returned on the attempt that ran it, and a copy
-deserialized from the journal on every later attempt, so the type must round-trip through the
-configured serializer and handler code must not rely on reference identity. A value tuple is
-stored as `{"item1":42,"item2":"order"}`. Public fields of other types are not stored.
+Your code returns a value, a `Task` or a `ValueTask`. On the attempt that runs your code you get the object it returned. On later attempts you get a copy, read from the journal as JSON. So the type must survive a round trip through JSON:
 
-## Calls and Sends
+- Properties are stored, also when they are null. Public fields are not.
+- A value tuple works: `(42, "order")` is stored as `{"item1":42,"item2":"order"}`.
 
-```csharp
-// Service-to-service calls (retried, exactly-once)
-var response = await ctx.Call<string>("GreeterService", "Greet", "Alice");
-var count = await ctx.Call<int>("CounterObject", "my-key", "Add", 1);
+The overload with a parameter gives your code a cancellation token and a logger. They come from the [`IRunContext`](../api/Restate.Sdk.IRunContext.yml).
 
-// Calls with idempotency key (exactly-once deduplication)
-var txnId = await ctx.Call<string>("PaymentService", "Charge", request,
+```csharp fragment
+var http = new HttpClient();
+
+var page = await ctx.Run("load page", run => http.GetStringAsync("https://example.com", run.CancellationToken));
+```
+
+To limit the retries of a step, pass a `RetryPolicy`: see [Errors](errors.md#limit-the-retries-of-a-step).
+
+## Call another handler
+
+The source generator in `Restate.Sdk` writes a typed client for each service in your project and in the projects you reference: `IGreeterServiceClient` for a class `GreeterService`.
+
+```csharp fragment
+var greeting = await ctx.ServiceClient<IGreeterServiceClient>().GreetAsync("Alice");
+var count = await ctx.ObjectClient<ICounterObjectClient>("my-counter").AddAsync(1);
+```
+
+For any other service, use the names.
+
+```csharp fragment
+var request = new QuoteRequest("tenant-a", "widget", 2);
+
+var quote = await ctx.Call<QuoteReply>("PricingService", "Quote", request);
+var count = await ctx.Call<int>("CounterObject", "my-counter", "Add", 1);
+```
+
+**If the request is a string**, write both type arguments, and pass a key by its name. With one type argument, C# reads three strings as service, key and handler, and Restate looks for the wrong handler.
+
+```csharp fragment
+var greeting = await ctx.Call<string, string>("GreeterService", "Greet", "Alice");
+var entry = await ctx.Call<string, string>("JournalObject", "Append", "a line", key: "journal-1");
+```
+
+`CallOptions` adds an idempotency key: two calls with the same key start one invocation. It also carries a [scope and a limit key](scope-and-limit-key.md).
+
+```csharp fragment
+var quote = await ctx.Call<QuoteReply>("PricingService", "Quote", new QuoteRequest("tenant-a", "widget", 2),
     CallOptions.WithIdempotencyKey("order-123"));
-
-// Calls in a server-side concurrency scope, optionally narrowed by a limit key
-var quote = await ctx.Call<string>("PricingService", "Quote", request,
-    CallOptions.WithScope("pricing", "tenant-a"));
-
-// One-way sends (fire-and-forget, returns InvocationHandle for tracking)
-InvocationHandle handle = await ctx.Send("EmailService", "SendEmail", request);
-await ctx.Send("ReminderService", "Remind", data, delay: TimeSpan.FromHours(1));
-await ctx.Send("EmailService", "SendEmail", request, SendOptions.WithScope("notifications"));
-
-// Cancel a running invocation
-await ctx.CancelInvocation("inv-id-to-cancel");
 ```
 
-The scope and the limit key cap how many invocations run at once, and they need a server that
-negotiates protocol V7. See [Scope and Limit Key](scope-and-limit-key.md).
+## Send a message
 
-## Timers
+A send starts an invocation and does not wait for its result. A delay can be days long, and it survives restarts.
 
-```csharp
-// Durable timers (survive restarts)
-await ctx.Sleep(TimeSpan.FromMinutes(5));
+```csharp fragment
+var request = new EmailRequest("alice@example.com", "Welcome", "Hello, Alice!");
 
-// Non-blocking timer (returns a future for use with combinators)
-var timer = ctx.Timer(TimeSpan.FromMinutes(5));
+var sent = await ctx.Send("EmailService", "SendEmail", request);
+await ctx.Send("EmailService", "SendEmail", request, delay: TimeSpan.FromHours(1));
+await ctx.ServiceSendClient<IEmailServiceSendClient>().SendEmailSend(request);
+
+// If the request is a string, write its type.
+await ctx.Send<string>("GreeterService", "Greet", "Alice");
 ```
 
-## Awakeables
+`sent.InvocationId` identifies the new invocation. With it, a handler can cancel the invocation, wait for its result, or ask for the result without waiting.
 
-```csharp
-// Awakeables (promises resolved by external systems)
-var awakeable = ctx.Awakeable<string>();
-// pass awakeable.Id to external system, then:
-var payload = await awakeable.Value;
+```csharp fragment
+var sent = await ctx.Send("CounterObject", "my-counter", "Add", 1);
 
-// An awakeable is a durable future too, so it composes with the combinators
-var settled = await ctx.Race(awakeable, ctx.Signal<string>("cancelled"));
+var ready = await ctx.GetOutput<int?>(sent.InvocationId);
+var result = await ctx.Attach<int>(sent.InvocationId);
+await ctx.CancelInvocation(sent.InvocationId);
 ```
 
-An `Awakeable<T>` is itself an `IDurableFuture<T>`, so it goes straight into `All`, `Race`, `Any`,
-`AllSettled` and `WaitAll` without unwrapping `awakeable.Future`. Its payload is deserialized on
-the first await of the awakeable or of `Value`, so an awakeable a combinator does not hand back
-decodes nothing. A timer is the non-generic `IDurableFuture`, which the typed combinators cannot
-take, so give an awakeable a timeout with `ctx.WaitAll(awakeable, ctx.Timer(timeout))` and look at
-which future it yields first.
+## Wait
 
-The first delivery counts. If an awakeable is resolved or rejected again, later deliveries are ignored.
-
-## Signals
-
-A **signal** is a durable value delivered to a running invocation from outside it. The handler
-awaits it; another handler holding the **invocation handle** resolves or rejects it. The ingress
-addresses signals by awakeable id only, so a signal awaited by name has no ingress route — use an
-awakeable when an external system must complete it. Unlike an awakeable, a named signal needs no id
-to be passed around: the name is the rendezvous point.
-
-```csharp
-// Named signal: the resolver addresses this invocation and the name "approval"
-var approval = ctx.Signal<string>("approval");
-var decision = await approval.GetResult();
-
-// Signals are durable futures, so they compose like any other
-var first = await ctx.Race(ctx.Signal<string>("approved"), ctx.Signal<string>("rejected"));
-
-// Unnamed signal: the returned SignalHandle<T> carries the index this call allocated, and that
-// index — not a fixed number — is what the resolver addresses
-SignalHandle<string> handle = ctx.Signal<string>();
-var unnamed = await handle.GetResult();
+```csharp fragment
+await ctx.Sleep(TimeSpan.FromDays(1));
 ```
 
-A `SignalHandle<T>` is itself an `IDurableFuture<T>`, so it goes straight into `All`, `Race`, `Any`
-and `AllSettled` without unwrapping `handle.Future`. Its index comes from the same allocator
-awakeables draw from, so publish `handle.Index` — in state, or by calling the resolver — rather
-than assuming which index an invocation allocated.
+The Restate server keeps the time, so the sleep survives a restart of your service.
 
-> Signal an invocation only once it has started. On restate-server 1.8.1 and later a signal sent to
-> an invocation that has not started yet — one waiting out a delayed send, or queued behind another
-> call to the same virtual-object key — is dropped, and the handler then waits for a signal that
-> never arrives. Awakeable completions are affected the same way. The operator can change that by
-> setting `experimental-enable-preflight-signal-recording = true` on the server, which records
-> signals for an invocation that has not started. It requires every node to run 1.8.1 or later, and
-> it is one-way: once a partition has it enabled, the cluster can no longer be rolled back below
-> 1.8.1.
+While a handler waits, Restate can suspend it: the attempt ends, and a new attempt starts when the wait is over. On AWS Lambda every wait does this. Over HTTP, only a wait that is longer than the [`InactivityTimeout`](service-types.md#options-of-a-handler) does. The `catch` and `finally` blocks of your handler then run before the work is done: see [Cleanup code](errors.md#cleanup-code).
 
-## Resolving and rejecting signals
+## Keep state
 
-The other half of a signal is the side that completes it. From a handler, address the target
-invocation through its **invocation handle**:
+Virtual objects and workflows keep values per key.
 
 ```csharp
-InvocationHandle target = await ctx.Send("ReviewService", "Review", request);
+using Restate.Sdk;
 
-// Resolve the signal the target handler awaits by name
-await target.ResolveSignal(ctx, "approval", "granted");
-
-// Or reject it: the awaiting handler fails with a TerminalException carrying the reason
-await target.RejectSignal(ctx, "approval", "not approved");
-
-// Unnamed signals are addressed by index instead of name. The awaiting handler reads the index
-// from the handle ctx.Signal<T>() returned (handle.Index) and publishes it — in state, or by
-// calling the resolver — so nobody has to assume which index it allocated.
-await target.ResolveSignal(ctx, signalIndex, "granted");
-await target.RejectSignal(ctx, signalIndex, "not approved");
-```
-
-From outside the runtime, `RestateClient` completes a signal by **id** — the id an invocation hands
-out with `ctx.Awakeable<T>().Id`:
-
-```csharp
-await client.ResolveSignal(signalId, "granted");
-await client.RejectSignal(signalId, "not approved");
-```
-
-The ingress addresses signals by id only, so a signal awaited by name is resolvable from a handler
-but not over ingress. Sending a signal is journaled, so a replayed attempt re-traverses it without
-signalling twice.
-
-A signal resolved before the current attempt started resolves from the journal on replay, without
-waiting again. Signals and awakeables share one index allocator and one notification path: an
-awakeable is an unnamed signal plus the opaque id that addresses it, so use `ctx.Awakeable<T>()`
-when an external system needs an id to carry around, and `ctx.Signal<T>(name)` when the resolver
-already knows the invocation and a name. Awakeables are unchanged and remain supported.
-
-## Calling from outside the runtime
-
-`RestateClient` invokes the same handlers from outside Restate — from an API gateway, a job, or a
-test. Calls and sends take the same `CallOptions` and `SendOptions` a handler uses, and a scope can
-be bound once to a derived client instead of passed on each invocation:
-
-```csharp
-using var client = new RestateClient("http://localhost:8080");
-
-var greeting = await client.Service("GreeterService").Call<string>("Greet", "World");
-var count = await client.VirtualObject("CounterObject", "my-key").Call<int>("Add", 1);
-var invocationId = await client.Service("EmailService")
-    .Send("SendEmail", request, delay: TimeSpan.FromHours(1));
-
-// Bind the scope once; a per-call scope still wins over the bound one
-var tenant = client.WithScope("pricing");
-var quote = await tenant.Service("PricingService").Call<string>("Quote", request);
-```
-
-A caller that did not keep the invocation id can look the target up — by workflow name and key, or
-by the idempotency key an invocation was submitted with — and then attach to it or read its output:
-
-```csharp
-var signup = await client.LookupWorkflow("SignupWorkflow", "user-1");
-var result = await client.Attach<bool>(signup.InvocationId);
-
-var email = await client.LookupIdempotentInvocation("EmailService", "SendEmail", "order-1");
-var sent = await client.GetOutput<bool>(email.InvocationId);
-```
-
-Both lookups take an optional scope, which defaults to the scope bound by `WithScope`. The ingress
-derives the invocation id from the target instead of reading storage, so a lookup succeeds for a
-target that was never invoked; that absence shows up as a `RestateIngressException` with status 404
-on the following `Attach`. `WithScope` and the lookups need restate-server 1.7 or later.
-
-See [Scope and Limit Key](scope-and-limit-key.md) for the flow-control options and
-[Ingress Client Errors](ingress-errors.md) for what a failed ingress request reports.
-
-## Futures and Combinators
-
-```csharp
-// Non-blocking futures and combinators
-var f1 = ctx.RunAsync<int>("a", () => Task.FromResult(1));
-var f2 = ctx.RunAsync<int>("b", () => Task.FromResult(2));
-var results = await ctx.All(f1, f2);     // wait for all
-var winner = await ctx.Race(f1, f2);     // first to complete
-```
-
-`All` throws the first failure in delivery order as soon as that failure is delivered, without
-waiting for the futures still pending: the operations behind them stay journaled and complete
-there. A future still pending when the invocation suspends is not a failure — the suspension
-propagates instead, unless another future was delivered a failure, which is thrown in its place
-because the journal replays it on the next attempt.
-
-A `RunAsync` that is still executing when the attempt ends loses its result. If the invocation
-suspended, the run executes again in the next attempt.
-
-A context and the futures it hands out must not be used from more than one thread at a time:
-concurrent context operations reorder the journal and break replay. `Task.WhenAny` and
-`Task.WhenAll` over durable futures bypass the delivery ordering the combinators provide, so
-compose futures with `All`, `Race`, `Any`, `AllSettled` or `WaitAll`.
-
-## State
-
-Virtual objects and workflows have durable key-value state accessed via `StateKey<T>`:
-
-```csharp
-private static readonly StateKey<int> Count = new("count");
-
-var current = await ctx.Get(Count);
-ctx.Set(Count, current + 1);
-ctx.Clear("count");
-ctx.ClearAll();
-```
-
-Every state operation also takes an optional entry name. The name labels the journal entry, so
-the Restate UI shows `load-count` instead of an anonymous state read. It is observability only:
-it does not change what is read or written, and omitting it records exactly the entry it always
-did.
-
-```csharp
-var current = await ctx.Get(Count, "load-count");
-ctx.Set(Count, current + 1, "bump-count");
-ctx.Clear("count", "reset-count");
-ctx.ClearAll("wipe-state");
-var keys = await ctx.StateKeys("list-keys");
-```
-
-See [Service Types](service-types.md) for complete virtual object and workflow examples,
-including workflow promises (`ctx.Promise<T>()`).
-
-## Cleanup Code and Suspension
-
-When a result can only arrive in a later attempt, the wait throws and the handler unwinds. The
-invocation then suspends, and a later attempt runs the handler again with the result. On AWS Lambda
-every such wait suspends; over HTTP it does after the server's inactivity timeout.
-
-`catch` and `finally` blocks run during the unwind, but they cannot affect the invocation: every
-context operation in them throws, a `Run` does not execute, and what the handler returns or throws is
-ignored. They take effect in the attempt in which the work really ends.
-
-```csharp
-await ctx.Run("lock", () => Lock());
-try
+[VirtualObject]
+public class CartObject
 {
-    await ctx.Sleep(TimeSpan.FromHours(1));
-    await ctx.Run("work", () => Work());
-}
-finally
-{
-    await ctx.Run("unlock", () => Unlock()); // runs once, after the work
+    private static readonly StateKey<List<string>> Items = new("items");
+
+    [Handler]
+    public async Task<int> AddItem(ObjectContext ctx, string item)
+    {
+        var items = await ctx.Get(Items) ?? [];
+        items.Add(item);
+        ctx.Set(Items, items);
+        return items.Count;
+    }
+
+    [Handler]
+    public Task Empty(ObjectContext ctx)
+    {
+        ctx.Clear("items");
+        return Task.CompletedTask;
+    }
 }
 ```
 
-Code that does not go through the context runs on every unwind. Put side effects in `Run`, and catch
-`TerminalException` rather than `Exception` where only a failure of the operation is meant.
+`ctx.ClearAll()` deletes all values of the key, and `ctx.StateKeys()` lists their names. The SDK sends a new value to Restate with the next step, call, send or sleep, or when the handler suspends or ends. A wait for an awakeable or a signal does not send it. Until then a shared handler reads the old value.
 
-## Deterministic Utilities
+Each state operation takes a name as its last argument, for example `ctx.Get(Items, "load items")`. The Restate UI shows it. It changes nothing else.
 
-```csharp
-// Replay-safe random
+## Wait for the outside world
+
+### Awakeable
+
+An awakeable is a value that another system supplies. Give its id to that system, and wait.
+
+```csharp fragment
+var approval = ctx.Awakeable<string>();
+await ctx.Run("ask for approval", () => Console.Out.WriteLineAsync($"Please answer to {approval.Id}"));
+
+var answer = await approval.Value;
+```
+
+A program answers with the [client](client.md#answer-an-awakeable), another handler with `ctx.ResolveAwakeable(id, value)` or `ctx.RejectAwakeable(id, reason)`. After a reject, the wait throws a `TerminalException` with the reason. Only the first answer counts.
+
+### Signal
+
+A signal is a value that another handler sends to a running invocation. Both sides agree on a name, so there is no id to pass on.
+
+```csharp fragment
+var decision = await ctx.Signal<string>("approval").GetResult();
+```
+
+The other handler needs the invocation id of the waiting one.
+
+```csharp fragment
+var review = await ctx.Send("ReviewService", "Review", 42);
+
+await review.ResolveSignal(ctx, "approval", "granted");
+await review.RejectSignal(ctx, "approval", "not approved");
+```
+
+`ctx.Signal<T>()` without a name returns a `SignalHandle<T>` with an `Index`. Give that index to the other handler, which passes it in place of the name. Here too, only the first answer counts.
+
+A program outside Restate cannot answer a named signal with the client. Use an awakeable for that.
+
+> [!IMPORTANT]
+> Send a signal only when the waiting invocation has started. Restate drops it if the invocation still waits for its delay or for its turn on a virtual object, and the handler then waits forever. From Restate 1.8.1 on, the operator can switch on `experimental-enable-preflight-signal-recording`, and Restate then keeps the signal until the invocation starts. All nodes need 1.8.1 or later first, and the cluster then cannot go back to an older version.
+
+### Promise
+
+A workflow can wait for a promise that one of its shared handlers resolves. See the example in [Service types](service-types.md#workflow). `ctx.PeekPromise<T>(name)` reads it without waiting, and `ctx.RejectPromise(name, reason)` makes the wait throw a `TerminalException`.
+
+## Futures
+
+A future starts an operation without waiting for it. The combinators wait for several futures.
+
+```csharp fragment
+var first = ctx.CallFuture<QuoteReply>("PricingService", "Quote", new QuoteRequest("tenant-a", "widget", 1));
+var second = ctx.CallFuture<QuoteReply>("PricingService", "Quote", new QuoteRequest("tenant-a", "gadget", 1));
+
+QuoteReply[] quotes = await ctx.All(first, second);
+```
+
+| Method | Waits for | If a future fails |
+|---|---|---|
+| `All` | Every future | Throws the first failure at once. The other operations go on |
+| `Race` | The first future that ends | Throws, if that one failed |
+| `Any` | The first future that succeeds | Goes on; throws `AggregateException` when all have failed |
+| `AllSettled` | Every future | Gives you each result or error |
+| `WaitAll` | Each future in turn | Hands you the future and its error |
+
+`ctx.RunAsync(name, action)` is `Run` as a future. Await it before the handler returns: the result of code that still runs when the attempt ends is lost. If the invocation was suspended, the next attempt runs that code again.
+
+> [!WARNING]
+> Avoid a `Race`, `Any` or `WaitAll` over a `RunAsync` together with a call, a timer, an awakeable or a signal. When both end at almost the same moment, a later attempt can get the other one first. The handler then takes another branch, and the invocation can fail on every attempt with error 570, a journal mismatch. A race between `RunAsync` futures only does not have this problem.
+
+An awakeable and a signal are futures too.
+
+`ctx.CallFuture` has no form with two type arguments. If the request is a string, use the typed client: `ctx.ServiceClient<IGreeterServiceClient>().GreetFuture("Alice")`.
+
+To stop waiting after some time, add a timer and look at what came first.
+
+```csharp fragment
+var approval = ctx.Awakeable<string>();
+var timeout = ctx.Timer(TimeSpan.FromDays(3));
+
+await foreach (var (future, error) in ctx.WaitAll(approval, timeout))
+{
+    if (future == timeout)
+        throw new TerminalException("Nobody answered in three days.", 408);
+
+    break;
+}
+
+var answer = await approval.Value;
+```
+
+## Random values, time and logs
+
+These give the same value on each attempt, or stay silent while the handler repeats finished steps.
+
+```csharp fragment
 var id = ctx.Random.NextGuid();
-var n = ctx.Random.Next(1, 100);
+var number = ctx.Random.Next(1, 100);
+DateTimeOffset now = await ctx.Now();
 
-// Replay-safe console (silent during replay)
-ctx.Console.Log("processing...");
-
-// Durable timestamp
-var now = await ctx.Now();
-
-// Context properties
-var invocationId = ctx.InvocationId;    // unique ID for this invocation
-var headers = ctx.Headers;              // request headers; names match in any case
-CancellationToken ct = ctx.Aborted;     // fires when invocation is cancelled
+ctx.Logger.LogInformation("Working on {Id}", id);
+ctx.Console.Log("working");
 ```
+
+`ctx.Random` is for ids and keys, not for secrets.
+
+## About the invocation
+
+`ctx.InvocationId` is the id you see in the Restate UI. `ctx.Headers` holds the request headers. Names match in upper and lower case: `X-Tenant` finds `x-tenant`.
+
+`ctx.Aborted` is cancelled when the connection of this attempt closes. Cancelling the invocation does not trigger it. Inside `Run`, use the token of the run.
