@@ -117,6 +117,9 @@ Not every failure the client raises is an ingress failure:
   - for an invocation id, service name, handler name, key or scope that is `.` or `..`, and for a
     signal id with a character other than a letter, a digit, `-`, `_` or `=`, because the request
     would reach another route. An object with the key `.` or `..` can be called from a handler only;
+  - for an idempotency key, also in a lookup, that is empty, has spaces around it or is not printable
+    ASCII. With an empty key, unrelated calls would share one result; the others would not arrive
+    unchanged;
   - for a [limit key without a scope](scope-and-limit-key.md).
 - `InvalidOperationException` from `Cancel` when the client has no `AdminAddress` configured — the
   admin API is the only place cancellation lives, so the client refuses rather than sending a

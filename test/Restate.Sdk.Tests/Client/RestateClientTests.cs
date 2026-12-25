@@ -129,6 +129,47 @@ public class RestateClientTests
         Assert.Equal("key-42", Assert.Single(handler.LastRequest!.Headers.GetValues("idempotency-key")));
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData(" order-1")]
+    [InlineData("order-1 ")]
+    [InlineData("order\n1")]
+    [InlineData("order\t1")]
+    [InlineData("bestätigung")]
+    public async Task IdempotencyKey_ThatAHeaderCannotCarry_ThrowsWithoutSending(string key)
+    {
+        var (client, handler) = CreateClient();
+        var service = client.Service("Greeter");
+        var request = new GreetRequest("Ada");
+        var requestTypeInfo = ClientTestJsonContext.Default.GreetRequest;
+        var responseTypeInfo = ClientTestJsonContext.Default.GreetResponse;
+        var options = CallOptions.WithIdempotencyKey(key);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => service.Call<GreetResponse>("Greet", request, options));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => service.Call("Greet", request, requestTypeInfo, responseTypeInfo, options));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.Call("Greet", responseTypeInfo, options));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.Send("Greet", request, idempotencyKey: key));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => service.Send("Greet", request, requestTypeInfo, idempotencyKey: key));
+        await Assert.ThrowsAsync<ArgumentException>(() => client.LookupIdempotentInvocation("Greeter", "Greet", key));
+
+        Assert.Null(handler.LastRequest);
+    }
+
+    [Fact]
+    public async Task IdempotencyKey_WithAnyPrintableAscii_IsSentUnchanged()
+    {
+        var (client, handler) = CreateClient();
+        handler.ResponseBody = """{"invocationId":"inv-1"}""";
+        const string key = "!order 1/~";
+
+        await client.Service("Greeter").Send("Greet", new GreetRequest("Ada"), idempotencyKey: key);
+
+        Assert.Equal(key, Assert.Single(handler.LastRequest!.Headers.GetValues("idempotency-key")));
+    }
+
     [Fact]
     public async Task Attach_TypeInfo_GetsAttachPath()
     {

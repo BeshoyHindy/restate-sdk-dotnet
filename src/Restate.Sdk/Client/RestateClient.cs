@@ -429,7 +429,8 @@ public sealed class RestateClient : IDisposable
     /// </exception>
     /// <exception cref="ArgumentException">
     ///     <paramref name="service" />, <paramref name="handler" /> or
-    ///     <paramref name="idempotencyKey" /> is empty.
+    ///     <paramref name="idempotencyKey" /> is empty, or <paramref name="idempotencyKey" /> has
+    ///     spaces around it or is not printable ASCII.
     /// </exception>
     /// <exception cref="RestateIngressException">The ingress rejected the lookup.</exception>
     public async Task<InvocationHandle> LookupIdempotentInvocation(string service, string handler,
@@ -437,7 +438,8 @@ public sealed class RestateClient : IDisposable
     {
         ArgumentException.ThrowIfNullOrEmpty(service);
         ArgumentException.ThrowIfNullOrEmpty(handler);
-        ArgumentException.ThrowIfNullOrEmpty(idempotencyKey);
+        ArgumentNullException.ThrowIfNull(idempotencyKey);
+        ValidateIdempotencyKey(idempotencyKey);
 
         var request = new IdempotentInvocationLookupRequest(service, handler, idempotencyKey, key, scope ?? _scope);
         using var content = JsonContent.Create(request,
@@ -818,11 +820,29 @@ public sealed class RestateClient : IDisposable
 
         var httpRequest = CreateRequest(HttpMethod.Post, new Uri(url, UriKind.Relative));
         if (idempotencyKey is not null)
+        {
+            ValidateIdempotencyKey(idempotencyKey);
             httpRequest.Headers.Add("idempotency-key", idempotencyKey);
+        }
+
         if (limitKey is not null)
             httpRequest.Headers.Add(LimitKeyHeader, limitKey);
 
         return httpRequest;
+    }
+
+    /// <summary>
+    ///     Refuses a key that does not reach the server as given: a header loses the spaces around its
+    ///     value and holds only ASCII. An empty key arrives, but makes unrelated calls share one result.
+    ///     A lookup with such a key is refused too, because no call or send of this client can have used it.
+    /// </summary>
+    private static void ValidateIdempotencyKey(string idempotencyKey)
+    {
+        if (idempotencyKey.Length == 0 || idempotencyKey[0] == ' ' || idempotencyKey[^1] == ' ' ||
+            idempotencyKey.AsSpan().ContainsAnyExceptInRange(' ', '~'))
+            throw new ArgumentException(
+                "An idempotency key must be printable ASCII, not empty, and without spaces around it.",
+                nameof(idempotencyKey));
     }
 
     /// <summary>
