@@ -102,11 +102,19 @@ jobs:
           NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: dotnet nuget push './artifacts/*.nupkg' --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate --no-symbols
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
-        with:
-          tag_name: ${{ env.TAG }}
-          generate_release_notes: true
-          # Keeps the changelog that release-please put on the release.
-          append_body: true
-          files: ./artifacts/*.nupkg
+      # release-please has already made the release with its changelog. The list of pull requests
+      # goes below it once, so this job can run again for the same tag.
+      - name: Complete the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if ! gh release view "$TAG" --json body --jq .body > notes.md; then
+            gh release create "$TAG" --verify-tag --generate-notes
+          elif ! grep -q "^## What's Changed" notes.md; then
+            echo >> notes.md
+            gh api "repos/$GH_REPO/releases/generate-notes" -f tag_name="$TAG" --jq .body >> notes.md
+            gh release edit "$TAG" --notes-file notes.md
+          fi
+
+          gh release upload "$TAG" ./artifacts/*.nupkg --clobber
