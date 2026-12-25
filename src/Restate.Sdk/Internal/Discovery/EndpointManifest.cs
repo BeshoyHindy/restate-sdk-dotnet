@@ -49,10 +49,6 @@ internal sealed class ServiceManifest
 
     [JsonPropertyName("handlers")] public required IReadOnlyList<HandlerManifest> Handlers { get; init; }
 
-    [JsonPropertyName("workflowCompletionRetention")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public long? WorkflowCompletionRetention { get; init; }
-
     public static ServiceManifest FromDefinition(ServiceDefinition def)
     {
         var typeName = def.Type switch
@@ -64,7 +60,7 @@ internal sealed class ServiceManifest
         };
 
         var handlers = def.Handlers
-            .Select(h => HandlerManifest.FromDefinition(h, def.Type))
+            .Select(h => HandlerManifest.FromDefinition(h, def.Type, def.WorkflowRetentionMs))
             .ToList();
 
         return new ServiceManifest
@@ -72,7 +68,6 @@ internal sealed class ServiceManifest
             Name = def.Name,
             Type = typeName,
             Handlers = handlers,
-            WorkflowCompletionRetention = def.WorkflowRetentionMs,
         };
     }
 }
@@ -115,11 +110,16 @@ internal sealed class HandlerManifest
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? JournalRetention { get; init; }
 
+    [JsonPropertyName("workflowCompletionRetention")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? WorkflowCompletionRetention { get; init; }
+
     [JsonPropertyName("ingressPrivate")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IngressPrivate { get; init; }
 
-    public static HandlerManifest FromDefinition(HandlerDefinition def, ServiceType serviceType)
+    public static HandlerManifest FromDefinition(HandlerDefinition def, ServiceType serviceType,
+        long? workflowRetentionMs = null)
     {
         string? handlerType = null;
 
@@ -148,6 +148,7 @@ internal sealed class HandlerManifest
             AbortTimeout = def.AbortTimeoutMs,
             IdempotencyRetention = def.IdempotencyRetentionMs,
             JournalRetention = def.JournalRetentionMs,
+            WorkflowCompletionRetention = handlerType == "WORKFLOW" ? workflowRetentionMs : null,
             IngressPrivate = def.IngressPrivate,
         };
     }

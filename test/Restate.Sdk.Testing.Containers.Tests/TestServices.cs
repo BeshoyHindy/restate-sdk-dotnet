@@ -212,9 +212,10 @@ public sealed class HarnessSignalResolverService
 
 /// <summary>
 ///     A workflow whose run handler parks on a durable promise, so a test can look its invocation
-///     up by name and key while it is still in flight, attach to it, and then release it.
+///     up by name and key while it is still in flight, attach to it, and then release it. Its
+///     retention proves that the server accepts the setting: a rejected manifest fails every test.
 /// </summary>
-[Workflow]
+[Workflow(WorkflowRetention = "1.00:00:00")]
 public sealed class HarnessLookupWorkflow
 {
     /// <summary>The promise the run handler awaits and <see cref="Release" /> resolves.</summary>

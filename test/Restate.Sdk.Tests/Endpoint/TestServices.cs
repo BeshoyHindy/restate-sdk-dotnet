@@ -94,3 +94,19 @@ public class ValueTaskService
         return ValueTask.CompletedTask;
     }
 }
+
+[Workflow(WorkflowRetention = "7.00:00:00")]
+public class RetainedWorkflow
+{
+    [Handler]
+    public Task<string> Run(WorkflowContext ctx)
+    {
+        return Task.FromResult("done");
+    }
+
+    [SharedHandler]
+    public Task<string> GetStatus(SharedWorkflowContext ctx)
+    {
+        return Task.FromResult("done");
+    }
+}

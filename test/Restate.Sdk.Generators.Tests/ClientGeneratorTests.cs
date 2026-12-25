@@ -812,6 +812,40 @@ public class ClientGeneratorTests
         Assert.Contains(diagnostics, d => d.Id == "RESTATE009");
     }
 
+    [Theory]
+    [InlineData("7 days", true)]
+    [InlineData("7.00:00:00", false)]
+    public void Diagnostic_WorkflowRetention_EmitsRESTATE009WhenInvalid(string retention, bool reported)
+    {
+        var source = $$"""
+                       using Restate.Sdk;
+                       using System.Threading.Tasks;
+
+                       namespace TestApp;
+
+                       [Workflow(WorkflowRetention = "{{retention}}")]
+                       public class SignupWorkflow
+                       {
+                           [Handler]
+                           public Task Run(WorkflowContext ctx) => Task.CompletedTask;
+                       }
+                       """;
+
+        var (driver, _, _) = GeneratorTestHelper.RunGenerator(source);
+        var diagnostics = GeneratorTestHelper.GetGeneratorDiagnostics(driver);
+
+        if (!reported)
+        {
+            Assert.Empty(diagnostics);
+            return;
+        }
+
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.Equal("RESTATE009", diagnostic.Id);
+        Assert.StartsWith("'SignupWorkflow' has an invalid TimeSpan value '7 days' for property 'WorkflowRetention'",
+            diagnostic.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Diagnostic_ValidTimeSpanFormat_NoDiagnostics()
     {

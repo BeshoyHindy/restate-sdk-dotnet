@@ -169,7 +169,7 @@ public sealed class RestateClientGenerator : IIncrementalGenerator
         if (context.SemanticModel.GetDeclaredSymbol(classDecl) is not INamedTypeSymbol symbol)
             return ImmutableArray<Diagnostic>.Empty;
 
-        var (serviceKindAttr, _, _, _) = GetServiceInfo(symbol);
+        var (serviceKindAttr, _, _, workflowRetention) = GetServiceInfo(symbol);
 
         if (serviceKindAttr is null)
             return ImmutableArray<Diagnostic>.Empty;
@@ -299,6 +299,13 @@ public sealed class RestateClientGenerator : IIncrementalGenerator
                 break;
             }
         }
+
+        // RESTATE009: Invalid TimeSpan format
+        if (workflowRetention is not null && !System.TimeSpan.TryParse(workflowRetention, out _))
+            diagnostics.Add(Diagnostic.Create(
+                Diagnostics.InvalidTimeSpanFormat,
+                classDecl.Identifier.GetLocation(),
+                symbol.Name, workflowRetention, "WorkflowRetention"));
 
         // RESTATE004: Workflow missing Run handler
         if (isWorkflow && !hasRunHandler)
