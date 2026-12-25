@@ -75,6 +75,7 @@ The tests in `test/Restate.Sdk.Docs.Tests` read every fenced block of the README
 | `csharp fragment` | a part of a file. It compiles against the types in `Cast.cs`; add a type there if your block needs one |
 | `bash` | commands that end. Each line is one command |
 | `bash background` | a command that keeps running, such as `dotnet run` |
+| `shell` | a command for the reader's own project. The `README` job skips it |
 | `text` | output, or text that is not checked |
 | `json`, `xml`, `yaml` | a file, or an answer that is not the same each time |
 

@@ -1,3 +1,9 @@
+[![CI](https://github.com/BeshoyHindy/restate-sdk-dotnet/actions/workflows/ci.yml/badge.svg)](https://github.com/BeshoyHindy/restate-sdk-dotnet/actions/workflows/ci.yml)
+[![NuGet](https://img.shields.io/nuget/v/Restate.Sdk)](https://www.nuget.org/packages/Restate.Sdk)
+[![Documentation](https://img.shields.io/badge/doc-reference-blue)](https://docs.restate.dev)
+[![Discord](https://img.shields.io/discord/1128210118216007792?logo=discord)](https://discord.gg/skW3AZ6uGd)
+[![Twitter](https://img.shields.io/twitter/follow/restatedev.svg?style=social&label=Follow)](https://twitter.com/intent/follow?screen_name=restatedev)
+
 # Restate .NET SDK
 
 Write .NET services that finish what they start.
@@ -5,6 +11,23 @@ Write .NET services that finish what they start.
 [Restate](https://restate.dev/) is a server that calls your handlers and stores the result of each step. Restate names one run of a handler an invocation. If a handler fails or its process stops, Restate runs it again and skips the steps that are done.
 
 This is a community project. The makers of Restate do not maintain it. Until version 1.0 the API can change between minor versions.
+
+## Install
+
+Add the SDK to your .NET project:
+
+```shell
+dotnet add package Restate.Sdk
+```
+
+Add the other packages the same way when you need them:
+
+| Package | Use it to |
+|---|---|
+| [Restate.Sdk](https://www.nuget.org/packages/Restate.Sdk) | write and host services, and call them from other programs |
+| [Restate.Sdk.Testing](https://www.nuget.org/packages/Restate.Sdk.Testing) | test handlers in memory, without a server |
+| [Restate.Sdk.Testing.Containers](https://www.nuget.org/packages/Restate.Sdk.Testing.Containers) | test services against a real Restate server in Docker |
+| [Restate.Sdk.Lambda](https://www.nuget.org/packages/Restate.Sdk.Lambda) | run services on AWS Lambda |
 
 ## Run your first service
 
@@ -77,15 +100,6 @@ Open <http://localhost:9070> to see the invocation and its stored step.
 Next: [see how Restate retries a handler](https://beshoyhindy.github.io/restate-sdk-dotnet/guide/getting-started.html). Keep Restate and the service running for it.
 
 To stop here, press Ctrl+C in the first terminal and run `docker stop restate`, which also deletes Restate's data.
-
-## Packages
-
-| Package | Use it to |
-|---|---|
-| [Restate.Sdk](https://www.nuget.org/packages/Restate.Sdk) | write and host services, and call them from other programs |
-| [Restate.Sdk.Testing](https://www.nuget.org/packages/Restate.Sdk.Testing) | test handlers in memory, without a server |
-| [Restate.Sdk.Testing.Containers](https://www.nuget.org/packages/Restate.Sdk.Testing.Containers) | test services against a real Restate server in Docker |
-| [Restate.Sdk.Lambda](https://www.nuget.org/packages/Restate.Sdk.Lambda) | run services on AWS Lambda |
 
 ## Guides
 
