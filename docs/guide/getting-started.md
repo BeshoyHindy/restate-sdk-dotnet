@@ -153,6 +153,13 @@ var invocationId = await client.Service("EmailService")
 A handler that returns nothing, or null, has an empty result. `Call`, `Attach` and `GetOutput` return
 `null` for it. When the result type cannot be null, such as `int`, they throw a `JsonException`.
 
+`Call` and `Attach` wait until the invocation ends, however long that takes. To limit the wait, pass a
+`CancellationToken`: cancelling it ends the wait, not the invocation. A gateway in front of the
+ingress may still cut a long call; use `Send` there and read the result later with `GetOutput`.
+
+An `HttpClient` that you pass to `new RestateClient(httpClient)` keeps its own `Timeout`, which is
+100 seconds by default. Set it to `Timeout.InfiniteTimeSpan` to wait longer.
+
 The client addresses the versioned ingress routes (`/restate/call/...`, `/restate/send/...`,
 `/restate/scope/{scope}/...`, `/restate/attach/{id}`, `/restate/output/{id}`), and escapes every
 service name, key, handler name, scope and invocation id it puts in a path, so a

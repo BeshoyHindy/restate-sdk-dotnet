@@ -56,7 +56,7 @@ catch (HttpRequestException ex)
 ```
 
 Catch `RestateIngressException` first when both handlers are present — a transport failure that
-never reached the ingress (a refused connection, a DNS failure, a timeout) surfaces as a plain
+never reached the ingress (a refused connection, a DNS failure) or lost its answer surfaces as a plain
 `HttpRequestException`, with no Restate error source to report.
 
 ## Older servers report less
@@ -126,7 +126,11 @@ Not every failure the client raises is an ingress failure:
   hand back either.
 - `JsonException` when a result is not JSON, or does not fit the type you asked for. An empty result
   is returned as `null`, so it throws only for a type that cannot be null, such as `int`.
-- A plain `HttpRequestException` for a transport failure that never reached the ingress.
+- A plain `HttpRequestException` for a transport failure that never reached the ingress or lost its
+  answer.
+- `TaskCanceledException` when your `CancellationToken` is cancelled, or when the `Timeout` of an
+  `HttpClient` that you passed in runs out; a client created from an address has no timeout. This
+  exception is not an `HttpRequestException`, so catch it separately. The invocation goes on.
 
 A lookup is worth calling out separately. The ingress derives the invocation id from the target
 instead of reading storage, so looking up a workflow key or an idempotency key that has never been
