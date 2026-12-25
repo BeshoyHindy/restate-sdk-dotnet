@@ -295,7 +295,8 @@ internal sealed partial class InvocationStateMachine
     ///     Handles a signal in the reserved built-in range (0-16). CANCEL asks this invocation
     ///     to stop: every pending durable wait — and every wait registered afterwards — fails
     ///     with a terminal 409 so parked handlers unwind and compensation logic
-    ///     (try/finally, sagas) runs. Other built-ins carry no SDK semantics yet and are
+    ///     (try/finally, sagas) runs. The cancel is numbered like a result, so a replay knows which
+    ///     results came first. Other built-ins carry no SDK semantics yet and are
     ///     ignored; they must never resolve a user awakeable.
     /// </summary>
     private void HandleBuiltInSignal(int signalIndex)
@@ -305,9 +306,10 @@ internal sealed partial class InvocationStateMachine
 
         Log.InvocationCancelRequested(Logger, InvocationId);
         var cancellation = new TerminalException("The invocation was cancelled.", 409);
-        _completions.FailAllWith(cancellation);
-        _signalCompletions.FailAllWith(cancellation);
-        _namedSignals.FailAllWith(cancellation);
+        var arrivalOrder = _arrivals.Next();
+        _completions.FailAllWith(cancellation, arrivalOrder);
+        _signalCompletions.FailAllWith(cancellation, arrivalOrder);
+        _namedSignals.FailAllWith(cancellation, arrivalOrder);
     }
 
     /// <summary>

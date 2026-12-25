@@ -67,6 +67,9 @@ internal sealed class ServerJournal
     /// </summary>
     public string Outcome { get; private set; } = "none";
 
+    /// <summary>The commands whose result wakes the invocation the last attempt suspended.</summary>
+    public string WaitsFor { get; private set; } = "";
+
     /// <summary>The recorded commands after the input, a run by its name: <c>Call Run(undo)</c>.</summary>
     public string Commands => string.Join(" ", _entries.Skip(1).Where(entry => entry.Type.IsCommand()).Select(Describe));
 
@@ -134,6 +137,11 @@ internal sealed class ServerJournal
                 return null;
             case MessageType.Suspension:
                 Outcome = "suspended";
+                var completionIds = Gen.SuspensionMessage.Parser.ParseFrom(frame.Payload).AwaitingOn.WaitingCompletions;
+                WaitsFor = string.Join(" ", _entries
+                    .Where(entry => ProtobufCodec.CommandHasCompletionId(entry.Type) && completionIds.Contains(
+                        ProtobufCodec.ParseCommandCompletionId(entry.Type, entry.Payload)))
+                    .Select(Describe));
                 return null;
             case MessageType.End:
                 return null;

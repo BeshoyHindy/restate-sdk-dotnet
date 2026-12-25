@@ -302,3 +302,16 @@ negotiation range and the single vendored proto; this entry amends only its last
 **Alternatives:**
 - `IncludeFields = true` for every type: rejected; stored values of classes would grow by their public fields, and a class with a field `name` beside a property `Name` would throw
 - JSON arrays: rejected; they need one converter per arity, created at run time, which NativeAOT does not allow
+
+## 26. A Cancel Has a Place among the Results
+
+**Decision:** The built-in CANCEL signal is numbered on the clock that numbers delivered results. A result delivered before the cancel still resolves its wait. A wait whose result was delivered after the cancel fails with the 409, on the first attempt and on every replay. The completion of a `Run` counts wherever it stands, and a `Run` without one executes again. Only the first cancel counts. A cancel still fails every wait the handler makes after it.
+
+**Context:** A resumed attempt reads the whole journal, the cancel included, before the handler starts. Without a position the cancel failed waits it had not failed at first, and missed waits it had. A race won before the cancel got another winner, and a call that finished after the cancel succeeded on the next attempt although the undo steps had run. Both ended in a journal mismatch that no retry repairs.
+
+**Rationale:**
+- The order of the journal is the only order that every attempt sees
+- Undo steps are runs, and their results are recorded after the cancel, so a run cannot follow the rule for the other waits
+
+**Alternatives:**
+- Use the cancel up on the first wait it fails, as the shared core does: this needs the order as well, and it changes which operations work in undo steps, so it is a decision of its own
