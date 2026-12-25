@@ -686,17 +686,17 @@ public class CombinatorTests
     // consumption only), so these fail unless the future preserved its ValueTask.
 
     [Fact]
-    public async Task LazyRunFuture_InTwoCombinators_ResolvesInBoth()
+    public async Task RunFuture_InTwoCombinators_ResolvesInBoth()
     {
         var ctx = new BareContext();
-        var source = new SingleUseValueTaskSource<(TaskCompletionSource<CompletionResult> Tcs, Payload Result)>();
-        var future = new LazyRunFuture<Payload>(source.ValueTask);
+        var completion = new CompletionSource();
+        var produced = new Payload(7);
+        var future = new RunFuture<Payload>(completion, Task.FromResult(produced));
 
         var all = ctx.All(future);
         var race = ctx.Race(future);
-
-        var produced = new Payload(7);
-        source.SetResult((new TaskCompletionSource<CompletionResult>(), produced));
+        Assert.False(race.IsCompleted);
+        completion.SetResult(CompletionResult.Success(ReadOnlyMemory<byte>.Empty));
 
         // Both combinators hand back the one object the side effect produced.
         Assert.Same(produced, Assert.Single(await all));
@@ -726,6 +726,41 @@ public class CombinatorTests
 
         // The payload is decoded on the first combinator's await and kept for the second.
         Assert.Equal(1, decoder.Reads);
+    }
+
+    [Fact]
+    public async Task LazyNotificationFuture_ResolvedDuringItsSetup_WinsARaceAgainstALaterResult()
+    {
+        var ctx = new BareContext();
+        var wait = new TaskCompletionSource<CompletionResult>();
+        var setup = new SingleUseValueTaskSource<TaskCompletionSource<CompletionResult>>();
+        var early = new LazyNotificationFuture<int>(setup.ValueTask, JsonSerializerOptions.Default, wait: wait);
+        var lateWait = new TaskCompletionSource<CompletionResult>();
+        var late = new DurableFuture<int>(lateWait, JsonSerializerOptions.Default);
+
+        // The result arrives while the setup, a flush behind other writes, is still pending.
+        Complete(wait, 7);
+        var race = ctx.Race<int>(late, early);
+        Complete(lateWait, 8);
+        setup.SetResult(wait);
+
+        Assert.Equal(7, await race);
+    }
+
+    [Fact]
+    public async Task LazyNotificationFuture_WhoseSetupFailsBeforeItsResult_FailsARace()
+    {
+        var ctx = new BareContext();
+        var setup = new SingleUseValueTaskSource<TaskCompletionSource<CompletionResult>>();
+        var future = new LazyNotificationFuture<int>(setup.ValueTask, JsonSerializerOptions.Default,
+            wait: new TaskCompletionSource<CompletionResult>());
+        var failure = new IOException("flush failed");
+
+        var race = ctx.Race<int>(future).AsTask();
+        setup.SetException(failure);
+
+        Assert.Same(failure,
+            await Assert.ThrowsAsync<IOException>(() => race.WaitAsync(TimeSpan.FromSeconds(10))));
     }
 
     [Fact]

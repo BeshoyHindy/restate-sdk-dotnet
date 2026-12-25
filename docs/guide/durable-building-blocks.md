@@ -216,6 +216,9 @@ there. A future still pending when the invocation suspends is not a failure — 
 propagates instead, unless another future was delivered a failure, which is thrown in its place
 because the journal replays it on the next attempt.
 
+A `RunAsync` that is still executing when the attempt ends loses its result. If the invocation
+suspended, the run executes again in the next attempt.
+
 A context and the futures it hands out must not be used from more than one thread at a time:
 concurrent context operations reorder the journal and break replay. `Task.WhenAny` and
 `Task.WhenAll` over durable futures bypass the delivery ordering the combinators provide, so

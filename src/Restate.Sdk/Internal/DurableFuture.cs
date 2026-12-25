@@ -97,15 +97,19 @@ internal abstract class RawCompletion
         return new DeliveredCompletion(delivery);
     }
 
-    /// <summary>Tracks a delivery whose wait only exists once an asynchronous setup completes.</summary>
-    internal static RawCompletion OfDelivery(ValueTask<TaskCompletionSource<CompletionResult>> setup)
+    /// <summary>
+    ///     Tracks a delivery whose wait an asynchronous setup hands back. Pass <paramref name="wait" />
+    ///     when the wait exists before the setup: its result can arrive while the setup still runs.
+    /// </summary>
+    internal static RawCompletion OfDelivery(ValueTask<TaskCompletionSource<CompletionResult>> setup,
+        TaskCompletionSource<CompletionResult>? wait = null)
     {
-        return new SetUpCompletion(setup);
+        return new SetUpCompletion(setup, wait);
     }
 
     /// <summary>
-    ///     Tracks any other wait that settles the future: the setup of a side effect, which
-    ///     carries its own result, or the decoded result of a future the SDK did not create.
+    ///     Tracks any other wait that settles the future: the decoded result of a future the SDK did
+    ///     not create.
     /// </summary>
     internal static RawCompletion OfWait(Task wait)
     {
@@ -168,23 +172,40 @@ internal abstract class RawCompletion
         }
     }
 
-    private sealed class SetUpCompletion(ValueTask<TaskCompletionSource<CompletionResult>> setup) : RawCompletion
+    private sealed class SetUpCompletion(
+        ValueTask<TaskCompletionSource<CompletionResult>> setup,
+        TaskCompletionSource<CompletionResult>? wait) : RawCompletion
     {
         private Task? _settled;
 
         internal override Task Settled => _settled ??= Observe(Deliver());
 
-        // Settled once the setup failed, or once the wait it produced completed.
+        // Settled once the wait completed, also during the setup when the wait is known, or once
+        // the setup failed.
         internal override bool IsSettled =>
-            setup.IsCompleted && (!setup.IsCompletedSuccessfully || setup.Result.Task.IsCompleted);
+            wait is { Task.IsCompleted: true }
+            || (setup.IsCompleted && (!setup.IsCompletedSuccessfully || setup.Result.Task.IsCompleted));
 
         protected override Exception? ReadFailure()
         {
+            if (wait is { Task.IsCompleted: true })
+                return FailureOf(wait.Task);
             return setup.IsCompletedSuccessfully ? FailureOf(setup.Result.Task) : FaultOf(setup.AsTask());
         }
 
         private async Task Deliver()
         {
+            if (wait is not null)
+            {
+                var setUp = setup.AsTask();
+                if (await Task.WhenAny(wait.Task, setUp).ConfigureAwait(false) != setUp)
+                {
+                    // The result is in. A setup that fails later is thrown to whoever awaits the future.
+                    _ = Observe(setUp);
+                    return;
+                }
+            }
+
             var tcs = await setup.ConfigureAwait(false);
             await tcs.Task.ConfigureAwait(false);
         }
@@ -379,46 +400,23 @@ internal sealed class VoidDurableFuture : IDurableFuture<bool>, IDurableFuture, 
 }
 
 /// <summary>
-///     Lazy wrapper for RunAsync futures where the state machine operation itself is async.
-///     Awaits the state machine's ValueTask, then provides the result as a completed future.
+///     A future for a Run that executes in this attempt. The combinators see it settle with the write
+///     of its result; the handler gets the value the closure returned, or its exception.
 /// </summary>
-internal sealed class LazyRunFuture<T> : IDurableFuture<T>, IArrivalOrderedFuture
+internal sealed class RunFuture<T>(CompletionSource completion, Task<T> execution)
+    : IDurableFuture<T>, IArrivalOrderedFuture
 {
-    // Preserved at construction: a ValueTask may only be awaited once, but a future can be handed
-    // to two combinators or awaited again by the handler. Preserve() materialises the underlying
-    // Task when the operation is still in flight (the async state machine already allocated it,
-    // so this costs nothing extra) and is a no-op for one that completed synchronously.
-    private readonly Lazy<Task<T>> _decoded;
-    private readonly ValueTask<(TaskCompletionSource<CompletionResult> Tcs, T Result)> _initTask;
     private RawCompletion? _completion;
 
-    internal LazyRunFuture(ValueTask<(TaskCompletionSource<CompletionResult> Tcs, T Result)> initTask)
-    {
-        _initTask = initTask.Preserve();
-        _decoded = new Lazy<Task<T>>(Decode, LazyThreadSafetyMode.ExecutionAndPublication);
-    }
+    public long ArrivalOrder => completion.ArrivalOrder;
 
-    // The wait only exists once the operation was set up; until then nothing can have arrived.
-    public long ArrivalOrder => _initTask.IsCompletedSuccessfully
-        ? (_initTask.Result.Tcs as CompletionSource)?.ArrivalOrder ?? 0
-        : 0;
-
-    // The side effect carries its own result, so the setup completing is the whole delivery.
-    public RawCompletion Completion => _completion ??= RawCompletion.OfWait(_initTask.AsTask());
+    public RawCompletion Completion => _completion ??= RawCompletion.OfDelivery(completion.Task);
 
     public string? InvocationId => null;
 
     public ValueTask<T> GetResult()
     {
-        // Kept on the first await, so both combinators a future is handed to, and the handler
-        // awaiting it afterwards, see the one object the side effect produced.
-        return HandlerWait.Of(_decoded.Value);
-    }
-
-    private async Task<T> Decode()
-    {
-        var (_, result) = await _initTask.ConfigureAwait(false);
-        return result;
+        return new ValueTask<T>(execution);
     }
 
     async ValueTask<object?> IDurableFuture.GetResult()
@@ -490,28 +488,36 @@ internal sealed class LazyNotificationFuture<T> : IDurableFuture<T>, IArrivalOrd
     private readonly InvocationIdSlot _invocationId;
     private readonly JsonSerializerOptions _jsonOptions;
     private readonly ISerde<T>? _serde;
+    private readonly TaskCompletionSource<CompletionResult>? _wait;
     private RawCompletion? _completion;
 
     /// <param name="initTask">The setup that produces the wait the runtime delivers the result to.</param>
     /// <param name="jsonOptions">The options the payload is decoded with when there is no serde.</param>
     /// <param name="invocationId">The slot the id of the invocation this future started arrives in.</param>
     /// <param name="serde">The serde the caller brought for the payload, or null to decode it as JSON.</param>
+    /// <param name="wait">
+    ///     The wait, when it exists before the setup: that of an awakeable or a signal. Its result can
+    ///     arrive while the setup still flushes, and the combinators have to see it then.
+    /// </param>
     internal LazyNotificationFuture(ValueTask<TaskCompletionSource<CompletionResult>> initTask,
-        JsonSerializerOptions jsonOptions, InvocationIdSlot invocationId = default, ISerde<T>? serde = null)
+        JsonSerializerOptions jsonOptions, InvocationIdSlot invocationId = default, ISerde<T>? serde = null,
+        TaskCompletionSource<CompletionResult>? wait = null)
     {
         _initTask = initTask.Preserve();
         _jsonOptions = jsonOptions;
         _invocationId = invocationId;
         _serde = serde;
+        _wait = wait;
         _decoded = new Lazy<Task<T>>(Decode, LazyThreadSafetyMode.ExecutionAndPublication);
     }
 
-    // The wait only exists once the operation was set up; until then nothing can have arrived.
-    public long ArrivalOrder => _initTask.IsCompletedSuccessfully
-        ? (_initTask.Result as CompletionSource)?.ArrivalOrder ?? 0
+    // A wait that the setup creates does not exist before it ends; until then nothing can have arrived.
+    public long ArrivalOrder => (_wait ?? (_initTask.IsCompletedSuccessfully ? _initTask.Result : null))
+        is CompletionSource wait
+        ? wait.ArrivalOrder
         : 0;
 
-    public RawCompletion Completion => _completion ??= RawCompletion.OfDelivery(_initTask);
+    public RawCompletion Completion => _completion ??= RawCompletion.OfDelivery(_initTask, _wait);
 
     // Read from the completion slot, not from the pending setup: the slot index is known before
     // the command is flushed, so a lazily created call future reports the same id an eagerly

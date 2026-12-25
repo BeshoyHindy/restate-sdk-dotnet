@@ -177,6 +177,9 @@ internal sealed class InvocationHandler
                 service.Name, handler.Name, outcome,
                 Stopwatch.GetElapsedTime(startTimestamp), sm.ReplayedCommandCount);
 
+            // A run may outlive the attempt. What it writes now would end up in another response.
+            sm.Shut();
+
             // Each cleanup operation is wrapped in try-catch because the stream may already
             // be in a broken state. Without this, a failure in any cleanup step would prevent
             // the remaining cleanup from executing AND propagate an exception to Kestrel.

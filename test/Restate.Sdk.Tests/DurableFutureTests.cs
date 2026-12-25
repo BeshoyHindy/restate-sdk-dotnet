@@ -121,31 +121,6 @@ public class DurableFutureTests
     }
 
     [Fact]
-    public async Task LazyRunFuture_GetResultTwice_ReturnsSameValue()
-    {
-        var source = new SingleUseValueTaskSource<(TaskCompletionSource<CompletionResult> Tcs, int Result)>();
-        var future = new LazyRunFuture<int>(source.ValueTask);
-
-        source.SetResult((new TaskCompletionSource<CompletionResult>(), 42));
-
-        Assert.Equal(42, await future.GetResult());
-        Assert.Equal(42, await future.GetResult());
-    }
-
-    [Fact]
-    public async Task LazyRunFuture_Failed_ThrowsSameExceptionOnEveryAwait()
-    {
-        var source = new SingleUseValueTaskSource<(TaskCompletionSource<CompletionResult> Tcs, int Result)>();
-        var future = new LazyRunFuture<int>(source.ValueTask);
-        var failure = new TerminalException("run failed");
-
-        source.SetException(failure);
-
-        Assert.Same(failure, await Assert.ThrowsAsync<TerminalException>(() => future.GetResult().AsTask()));
-        Assert.Same(failure, await Assert.ThrowsAsync<TerminalException>(() => future.GetResult().AsTask()));
-    }
-
-    [Fact]
     public async Task LazyTimerFuture_GetResultTwice_ResolvesBothTimes()
     {
         var tcs = new TaskCompletionSource<CompletionResult>();
