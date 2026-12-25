@@ -26,6 +26,18 @@ public class LambdaProbeService
     }
 }
 
+/// <summary>Supplies its own dependency, because the Lambda adapter has no container to do it.</summary>
+[Service(Name = "LambdaGreeter")]
+public class LambdaGreeterService(string greeting)
+{
+    public LambdaGreeterService() : this("Hello")
+    {
+    }
+
+    [Handler]
+    public Task<string> Greet(Context ctx, string name) => Task.FromResult($"{greeting}, {name}!");
+}
+
 /// <summary>Whole invocations through <see cref="RestateLambdaHandler.FunctionHandler" />.</summary>
 public class LambdaInvocationTests
 {
@@ -55,6 +67,14 @@ public class LambdaInvocationTests
         var first = frames.First(frame => frame.Type == MessageType.ProposeRunCompletion);
         var result = Gen.ProposeRunCompletionMessage.Parser.ParseFrom(first.Payload);
         Assert.Equal(OneMegabyte, JsonSerializer.Deserialize<string>(result.Value.Span)!.Length);
+    }
+
+    [Fact]
+    public async Task ServiceWithConstructorDependencies_IsCreatedByItsParameterlessConstructor()
+    {
+        var frames = await Invoke("LambdaGreeter/Greet", "World");
+
+        Assert.Equal("Hello, World!", Output<string>(frames));
     }
 
     /// <summary>
@@ -147,7 +167,11 @@ public class LambdaInvocationTests
 
     private sealed class Function : RestateLambdaHandler
     {
-        public override void Register() => Bind<LambdaProbeService>();
+        public override void Register()
+        {
+            Bind<LambdaProbeService>();
+            Bind<LambdaGreeterService>();
+        }
     }
 
     private sealed class FakeLambdaContext : ILambdaContext

@@ -43,6 +43,8 @@ public abstract class RestateLambdaHandler
 
     private readonly List<Type> _serviceTypes = [];
 
+    private readonly MinimalServiceProvider _services = new();
+
     private readonly List<string> _identityKeys = [];
 
     private readonly ServiceRegistry _registry;
@@ -67,9 +69,11 @@ public abstract class RestateLambdaHandler
     /// <summary>
     ///     Registers a Restate service type. Call from <see cref="Register" />.
     /// </summary>
-    protected void Bind<TService>() where TService : class
+    protected void Bind<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TService>()
+        where TService : class
     {
         _serviceTypes.Add(typeof(TService));
+        _services.Factories[typeof(TService)] = Activator.CreateInstance<TService>;
     }
 
     /// <summary>
@@ -331,13 +335,12 @@ public abstract class RestateLambdaHandler
             await requestPipe.Writer.CompleteAsync().ConfigureAwait(false);
 
             // Run the invocation handler
-            var services = new MinimalServiceProvider();
             await _handler.HandleAsync(
                 requestPipe.Reader,
                 responsePipe.Writer,
                 service,
                 handlerDef,
-                services,
+                _services,
                 protocolVersion,
                 cts.Token).ConfigureAwait(false);
         }
@@ -391,19 +394,16 @@ public abstract class RestateLambdaHandler
 
     /// <summary>
     ///     Minimal service provider for Lambda invocations (no DI container).
-    ///     Creates service instances using parameterless constructors.
+    ///     Creates service instances using parameterless constructors. The factories come from
+    ///     <see cref="Bind{TService}" />, whose annotation keeps those constructors when trimming.
     /// </summary>
-    [UnconditionalSuppressMessage("AOT", "IL2026:RequiresUnreferencedCode",
-        Justification =
-            "Lambda handler creates instances of user-registered service types with [DynamicallyAccessedMembers].")]
-    [UnconditionalSuppressMessage("AOT", "IL3050:RequiresDynamicCode",
-        Justification =
-            "Lambda handler creates instances of user-registered service types with [DynamicallyAccessedMembers].")]
     private sealed class MinimalServiceProvider : IServiceProvider
     {
+        public Dictionary<Type, Func<object>> Factories { get; } = [];
+
         public object? GetService(Type serviceType)
         {
-            return Activator.CreateInstance(serviceType);
+            return Factories.TryGetValue(serviceType, out var create) ? create() : null;
         }
     }
 }
