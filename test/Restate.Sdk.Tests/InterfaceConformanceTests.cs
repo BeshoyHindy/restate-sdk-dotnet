@@ -38,6 +38,21 @@ public class InterfaceConformanceTests
         Assert.False(getter.IsAbstract);
     }
 
+    [Fact]
+    public void IContext_RunOfAValueTask_HasDefaultImplementations()
+    {
+        // Added after IContext shipped, so external direct implementations must keep compiling.
+        var overloads = typeof(IContext)
+            .GetMethods()
+            .Where(m => m.Name == nameof(IContext.Run)
+                        && m.GetParameters()[1].ParameterType.GetGenericArguments()[0].Name.StartsWith(
+                            nameof(ValueTask), StringComparison.Ordinal))
+            .ToList();
+
+        Assert.Equal(4, overloads.Count);
+        Assert.All(overloads, m => Assert.False(m.IsAbstract));
+    }
+
     [Theory]
     [InlineData(typeof(ISharedObjectContext), nameof(ISharedObjectContext.Get))]
     [InlineData(typeof(ISharedObjectContext), nameof(ISharedObjectContext.StateKeys))]

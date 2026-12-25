@@ -1,1 +1,9 @@
 #nullable enable
+virtual Restate.Sdk.Context.Run(string! name, System.Func<System.Threading.Tasks.ValueTask>! action) -> System.Threading.Tasks.ValueTask
+virtual Restate.Sdk.Context.Run<T>(string! name, System.Func<System.Threading.Tasks.ValueTask<T>>! action) -> System.Threading.Tasks.ValueTask<T>
+virtual Restate.Sdk.Context.Run(string! name, System.Func<System.Threading.Tasks.ValueTask>! action, Restate.Sdk.RetryPolicy! retryPolicy) -> System.Threading.Tasks.ValueTask
+virtual Restate.Sdk.Context.Run<T>(string! name, System.Func<System.Threading.Tasks.ValueTask<T>>! action, Restate.Sdk.RetryPolicy! retryPolicy) -> System.Threading.Tasks.ValueTask<T>
+Restate.Sdk.IContext.Run(string! name, System.Func<System.Threading.Tasks.ValueTask>! action) -> System.Threading.Tasks.ValueTask
+Restate.Sdk.IContext.Run<T>(string! name, System.Func<System.Threading.Tasks.ValueTask<T>>! action) -> System.Threading.Tasks.ValueTask<T>
+Restate.Sdk.IContext.Run(string! name, System.Func<System.Threading.Tasks.ValueTask>! action, Restate.Sdk.RetryPolicy! retryPolicy) -> System.Threading.Tasks.ValueTask
+Restate.Sdk.IContext.Run<T>(string! name, System.Func<System.Threading.Tasks.ValueTask<T>>! action, Restate.Sdk.RetryPolicy! retryPolicy) -> System.Threading.Tasks.ValueTask<T>
