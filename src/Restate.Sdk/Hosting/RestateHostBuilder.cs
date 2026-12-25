@@ -183,6 +183,10 @@ public sealed class RestateHostBuilder
         {
             options.ListenAnyIP(_port, listenOptions => { listenOptions.Protocols = HttpProtocols.Http2; });
 
+            // Without a ping, Kestrel never learns that the network dropped a connection silently, and
+            // every handler that waits on it stays in memory until the process ends.
+            options.Limits.Http2.KeepAlivePingDelay = TimeSpan.FromSeconds(30);
+
             // Increase HTTP/2 flow control windows for faster streaming throughput.
             options.Limits.Http2.InitialConnectionWindowSize = 1024 * 1024; // 1 MB
             options.Limits.Http2.InitialStreamWindowSize = 512 * 1024; // 512 KB
