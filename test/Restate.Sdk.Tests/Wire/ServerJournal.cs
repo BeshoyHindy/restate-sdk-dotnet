@@ -73,6 +73,9 @@ internal sealed class ServerJournal
     /// <summary>The recorded commands after the input, a run by its name: <c>Call Run(undo)</c>.</summary>
     public string Commands => string.Join(" ", _entries.Skip(1).Where(entry => entry.Type.IsCommand()).Select(Describe));
 
+    /// <summary>Whether the result of a run is recorded.</summary>
+    public bool HasRunResult => _entries.Exists(entry => entry.Type == MessageType.RunCompletion);
+
     public static Gen.Value Json<T>(T value)
     {
         return new Gen.Value { Content = ByteString.CopyFrom(JsonSerializer.SerializeToUtf8Bytes(value)) };

@@ -611,8 +611,8 @@ public abstract class Context : IContext
     /// <summary>
     ///     The index of the input to take next, or -1 while none of the untaken inputs has
     ///     settled. Inputs the runtime delivered a result to are ranked among themselves by the
-    ///     position it was delivered at. An input with no delivered result — resolved locally by
-    ///     a re-executed Run, or replayed as an already-known value — is taken as soon as no
+    ///     position it was delivered at. An input with no delivered result — a future the
+    ///     SDK did not create, or a Run that failed without one — is taken as soon as no
     ///     settled delivery sits ahead of it in argument order; while one does, the settled
     ///     deliveries go first, in the order they were delivered. So settled inputs A (delivered
     ///     second), B (no delivered result) and C (delivered first) are taken C, A, B, while the

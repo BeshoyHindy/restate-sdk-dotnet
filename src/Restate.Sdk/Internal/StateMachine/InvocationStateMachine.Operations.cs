@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.Json;
@@ -49,19 +50,19 @@ internal sealed partial class InvocationStateMachine
     ///     <see langword="false" /> when the closure must be re-executed and its result proposed
     ///     for <paramref name="completionId" />.
     /// </summary>
-    private bool TryTakeReplayedRunResult(string name, out TaskCompletionSource<CompletionResult> tcs,
+    private bool TryTakeReplayedRunResult(string name, [NotNullWhen(true)] out CompletionSource? stored,
         out uint completionId)
     {
         var replay = TakeReplayEntry(JournalEntryType.Run, new CommandFields { Name = name });
         completionId = ProtobufCodec.ParseCommandCompletionId(replay.CommandType, replay.Result.Span);
-        tcs = _completions.FindDelivered((int)completionId) ?? new CompletionSource();
-        return tcs.Task.IsCompleted;
+        stored = _completions.FindDelivered((int)completionId);
+        return stored is not null;
     }
 
     /// <summary>Awaits and deserializes a stored Run completion.</summary>
-    private async ValueTask<T> AwaitRunResultAsync<T>(TaskCompletionSource<CompletionResult> tcs)
+    private async ValueTask<T> AwaitRunResultAsync<T>(CompletionSource stored)
     {
-        var completion = await tcs.Task.ConfigureAwait(false);
+        var completion = await stored.Task.ConfigureAwait(false);
         completion.ThrowIfFailure();
         return Deserialize<T>(completion.Value);
     }
@@ -72,41 +73,36 @@ internal sealed partial class InvocationStateMachine
     ///     re-sent — it is already part of the journal.
     /// </summary>
     private async ValueTask<T> ReExecuteRunAsync<T>(string name, Func<Task<T>> action, uint completionId,
-        TaskCompletionSource<CompletionResult> tcs, CancellationToken ct, RetryPolicy? retryPolicy = null)
+        CancellationToken ct, RetryPolicy? retryPolicy = null)
     {
         Log.SideEffectReExecuting(Logger, name, InvocationId);
 
-        var result = await ExecuteRunClosureAsync(name, action, retryPolicy, new ReplayedRun(completionId, tcs), ct)
+        var result = await ExecuteRunClosureAsync(name, action, retryPolicy, completionId, ct)
             .ConfigureAwait(false);
         var serialized = Serialize(result);
         WriteRunProposal(completionId, serialized.Span);
         await FlushAsync(ct).ConfigureAwait(false);
-
-        // Resolve the wait locally so combinators observing this run's future see the result immediately, like the live path.
-        tcs.TrySetResult(CompletionResult.Success(CopyToPooled(serialized)));
         Log.SideEffectExecuted(Logger, name, InvocationId);
         return result;
     }
 
     /// <summary>Re-executes a replayed void Run closure (see <see cref="ReExecuteRunAsync{T}" />).</summary>
     private async ValueTask ReExecuteRunAsync(string name, Func<Task> action, uint completionId,
-        TaskCompletionSource<CompletionResult> tcs, CancellationToken ct, RetryPolicy? retryPolicy = null)
+        CancellationToken ct, RetryPolicy? retryPolicy = null)
     {
         Log.SideEffectReExecuting(Logger, name, InvocationId);
 
-        await ExecuteRunClosureAsync(name, action, retryPolicy, new ReplayedRun(completionId, tcs), ct)
+        await ExecuteRunClosureAsync(name, action, retryPolicy, completionId, ct)
             .ConfigureAwait(false);
 
         WriteRunProposal(completionId, ReadOnlySpan<byte>.Empty);
         await FlushAsync(ct).ConfigureAwait(false);
-
-        tcs.TrySetResult(CompletionResult.Success(ReadOnlyMemory<byte>.Empty));
         Log.SideEffectExecuted(Logger, name, InvocationId);
     }
 
     /// <summary>Re-executes a replayed synchronous Run closure (see <see cref="ReExecuteRunAsync{T}" />).</summary>
     private async ValueTask<T> ReExecuteRunSyncAsync<T>(string name, Func<T> action, uint completionId,
-        TaskCompletionSource<CompletionResult> tcs, CancellationToken ct)
+        CancellationToken ct)
     {
         Log.SideEffectReExecuting(Logger, name, InvocationId);
 
@@ -117,15 +113,13 @@ internal sealed partial class InvocationStateMachine
         }
         catch (TerminalException failure)
         {
-            await RecordRunFailureAsync(name, failure, new ReplayedRun(completionId, tcs), ct).ConfigureAwait(false);
+            await RecordRunFailureAsync(name, failure, completionId, ct).ConfigureAwait(false);
             throw;
         }
 
         var serialized = Serialize(result);
         WriteRunProposal(completionId, serialized.Span);
         await FlushAsync(ct).ConfigureAwait(false);
-
-        tcs.TrySetResult(CompletionResult.Success(CopyToPooled(serialized)));
         Log.SideEffectExecuted(Logger, name, InvocationId);
         return result;
     }
@@ -139,9 +133,9 @@ internal sealed partial class InvocationStateMachine
 
         if (State == InvocationState.Replaying)
         {
-            return TryTakeReplayedRunResult(name, out var replayTcs, out var replayId)
-                ? AwaitRunResultAsync<T>(replayTcs)
-                : ReExecuteRunSyncAsync(name, action, replayId, replayTcs, ct);
+            return TryTakeReplayedRunResult(name, out var stored, out var replayId)
+                ? AwaitRunResultAsync<T>(stored)
+                : ReExecuteRunSyncAsync(name, action, replayId, ct);
         }
 
         var activity = StartOperationActivity("restate.run");
@@ -226,9 +220,9 @@ internal sealed partial class InvocationStateMachine
 
         if (State == InvocationState.Replaying)
         {
-            return TryTakeReplayedRunResult(name, out var replayTcs, out var replayId)
-                ? await AwaitRunResultAsync<T>(replayTcs).ConfigureAwait(false)
-                : await ReExecuteRunAsync(name, action, replayId, replayTcs, ct, retryPolicy).ConfigureAwait(false);
+            return TryTakeReplayedRunResult(name, out var stored, out var replayId)
+                ? await AwaitRunResultAsync<T>(stored).ConfigureAwait(false)
+                : await ReExecuteRunAsync(name, action, replayId, ct, retryPolicy).ConfigureAwait(false);
         }
 
         using var activity = StartOperationActivity("restate.run");
@@ -256,10 +250,10 @@ internal sealed partial class InvocationStateMachine
 
         if (State == InvocationState.Replaying)
         {
-            if (TryTakeReplayedRunResult(name, out var replayTcs, out var replayId))
-                _ = await replayTcs.Task.ConfigureAwait(false);
+            if (TryTakeReplayedRunResult(name, out var stored, out var replayId))
+                _ = await stored.Task.ConfigureAwait(false);
             else
-                await ReExecuteRunAsync(name, action, replayId, replayTcs, ct, retryPolicy).ConfigureAwait(false);
+                await ReExecuteRunAsync(name, action, replayId, ct, retryPolicy).ConfigureAwait(false);
             return;
         }
 
@@ -281,20 +275,14 @@ internal sealed partial class InvocationStateMachine
     // ------- Retry logic -------
 
     /// <summary>
-    ///     The already-journaled RunCommand a re-executed closure belongs to: the completion id
-    ///     parsed from the replayed command, and the wait its result resolves.
-    /// </summary>
-    private readonly record struct ReplayedRun(uint CompletionId, TaskCompletionSource<CompletionResult> Wait);
-
-    /// <summary>
     ///     Executes a Run closure, under <paramref name="retryPolicy" /> when one is given. A
     ///     terminal failure — thrown by the closure, or raised when its retries ran out — is
     ///     journaled before it propagates, so a retried or resumed attempt replays the failure
-    ///     instead of running the side effect again. <paramref name="replayed" /> is set when the
-    ///     closure re-executes a RunCommand that is already journaled.
+    ///     instead of running the side effect again. <paramref name="replayedId" /> is the completion
+    ///     id of the RunCommand when the closure re-executes one that is already journaled.
     /// </summary>
     private async Task<T> ExecuteRunClosureAsync<T>(string name, Func<Task<T>> action, RetryPolicy? retryPolicy,
-        ReplayedRun? replayed, CancellationToken ct)
+        uint? replayedId, CancellationToken ct)
     {
         try
         {
@@ -304,7 +292,7 @@ internal sealed partial class InvocationStateMachine
         }
         catch (TerminalException failure)
         {
-            await RecordRunFailureAsync(name, failure, replayed, ct).ConfigureAwait(false);
+            await RecordRunFailureAsync(name, failure, replayedId, ct).ConfigureAwait(false);
             throw;
         }
     }
@@ -315,13 +303,13 @@ internal sealed partial class InvocationStateMachine
     ///     where the policy is consulted and a run's failure is journaled.
     /// </summary>
     private Task ExecuteRunClosureAsync(string name, Func<Task> action, RetryPolicy? retryPolicy,
-        ReplayedRun? replayed, CancellationToken ct)
+        uint? replayedId, CancellationToken ct)
     {
         return ExecuteRunClosureAsync<bool>(name, async () =>
         {
             await action().ConfigureAwait(false);
             return true;
-        }, retryPolicy, replayed, ct);
+        }, retryPolicy, replayedId, ct);
     }
 
     /// <summary>
@@ -362,35 +350,24 @@ internal sealed partial class InvocationStateMachine
     ///     Journals a Run whose closure failed terminally by proposing the failure as its result. On
     ///     the live path the RunCommand has not been written yet, so a fresh completion id, its
     ///     command and a journal entry are added. On the re-execution path the command is already
-    ///     journaled under the replayed id: only the proposal is written, and the replayed wait is
-    ///     failed so anything observing that run's future sees the terminal error instead of
-    ///     waiting for a completion the runtime can never deliver.
+    ///     journaled under the replayed id, so only the proposal is written.
     /// </summary>
-    private async ValueTask RecordRunFailureAsync(string name, TerminalException failure, ReplayedRun? replayed,
+    private async ValueTask RecordRunFailureAsync(string name, TerminalException failure, uint? replayedId,
         CancellationToken ct)
     {
-        var completionId = replayed?.CompletionId ?? NextCompletionId();
+        var completionId = replayedId ?? NextCompletionId();
 
-        if (replayed is null)
+        if (replayedId is null)
             WriteRunCommand(name, completionId);
 
         WriteCommand(MessageType.ProposeRunCompletion,
             ProtobufCodec.CreateRunProposalFailure(completionId, failure.Code, failure.Message));
         await FlushAsync(ct).ConfigureAwait(false);
 
-        if (replayed is { } run)
-        {
-            // Mark the fault observed: the wait belongs to a replayed command that nothing else
-            // has to await, and an unobserved faulted task raises UnobservedTaskException.
-            if (run.Wait.TrySetException(failure))
-                _ = run.Wait.Task.Exception;
-        }
-        else
-        {
-            // Append journal entry so _journal.Count advances — subsequent operations
-            // (e.g. saga compensations catching this TerminalException) use correct indices.
+        // Append journal entry so _journal.Count advances — subsequent operations
+        // (e.g. saga compensations catching this TerminalException) use correct indices.
+        if (replayedId is null)
             _journal.Append(JournalEntry.Completed(JournalEntryType.Run, ReadOnlyMemory<byte>.Empty, name));
-        }
     }
 
     private void WriteRunCommand(string name, uint completionId)
@@ -407,46 +384,102 @@ internal sealed partial class InvocationStateMachine
 
     // ------- Non-blocking Run (RunAsync) -------
 
-    public ValueTask<(TaskCompletionSource<CompletionResult> Tcs, T Result)> RunFutureAsync<T>(
+    /// <summary>
+    ///     Starts a Run whose result is awaited later. Its command is journaled here, at the call,
+    ///     because that is the order in which a replay asks for it. <c>Completion</c> settles when the
+    ///     result is written to the journal. <c>Execution</c> hands out the value the closure returned,
+    ///     and is null when the journal already holds the result.
+    /// </summary>
+    public (CompletionSource Completion, Task<T>? Execution) RunFutureAsync<T>(
         string name, Func<Task<T>> action, CancellationToken ct)
     {
-        // Outside the async part, so the caller gets the exception and not a future it may never await.
         EnsureActive();
-        return RunFutureCoreAsync(name, action, ct);
-    }
 
-    private async ValueTask<(TaskCompletionSource<CompletionResult> Tcs, T Result)> RunFutureCoreAsync<T>(
-        string name, Func<Task<T>> action, CancellationToken ct)
-    {
+        uint completionId;
         if (State == InvocationState.Replaying)
         {
-            if (TryTakeReplayedRunResult(name, out var replayTcs, out var replayId))
+            if (TryTakeReplayedRunResult(name, out var stored, out completionId))
             {
-                var replayCompletion = await replayTcs.Task.ConfigureAwait(false);
-                replayCompletion.ThrowIfFailure();
-                return (replayTcs, Deserialize<T>(replayCompletion.Value));
+                _ = stored.Task.Exception; // Observed, because nobody may await a run that failed.
+                return (stored, null);
             }
 
-            var reExecuted = await ReExecuteRunAsync(name, action, replayId, replayTcs, ct).ConfigureAwait(false);
-            return (replayTcs, reExecuted);
+            Log.SideEffectReExecuting(Logger, name, InvocationId);
+        }
+        else
+        {
+            completionId = NextCompletionId();
+            _journal.Append(JournalEntry.Pending(JournalEntryType.Run, name));
+            WriteRunCommand(name, completionId);
         }
 
-        var value = await ExecuteRunClosureAsync(name, action, null, null, ct).ConfigureAwait(false);
-        var serialized = Serialize(value);
+        var completion = new CompletionSource();
+        var execution = ExecuteRunFutureAsync(name, action, completionId, completion, ct);
 
-        var completionId = NextCompletionId();
-        WriteRunCommand(name, completionId);
-        WriteRunProposal(completionId, serialized.Span);
+        // Observed, because nobody may await it: a combinator reads a failure from the completion, and
+        // a run can fail after its attempt has ended.
+        _ = execution.ContinueWith(static failed => _ = failed.Exception, CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        return (completion, execution);
+    }
 
-        await FlushAsync(ct).ConfigureAwait(false);
+    /// <summary>Executes the closure of a RunAsync. It ends on any thread, also after the attempt has ended.</summary>
+    private async Task<T> ExecuteRunFutureAsync<T>(string name, Func<Task<T>> action, uint completionId,
+        CompletionSource completion, CancellationToken ct)
+    {
+        try
+        {
+            T result;
+            try
+            {
+                result = await action().ConfigureAwait(false);
+            }
+            catch (TerminalException failure)
+            {
+                var rejection = ProtobufCodec.CreateRunProposalFailure(completionId, failure.Code, failure.Message);
+                lock (_gate)
+                {
+                    WriteRunResult(rejection, completion);
+                    completion.TrySetException(failure);
+                }
 
-        var serializedCopy = CopyToPooled(serialized);
-        _journal.Append(JournalEntry.Completed(JournalEntryType.Run, serializedCopy, name));
-        Log.SideEffectExecuted(Logger, name, InvocationId);
+                await FlushAsync(ct).ConfigureAwait(false);
+                throw;
+            }
 
-        var tcs = new TaskCompletionSource<CompletionResult>();
-        tcs.SetResult(CompletionResult.Success(serializedCopy));
-        return (tcs, value);
+            var serialized = SerializeToArray(result);
+            var proposal = ProtobufCodec.CreateRunProposal(completionId, serialized);
+            lock (_gate)
+            {
+                WriteRunResult(proposal, completion);
+                completion.TrySetResult(CompletionResult.Success(serialized));
+            }
+
+            await FlushAsync(ct).ConfigureAwait(false);
+            Log.SideEffectExecuted(Logger, name, InvocationId);
+            return result;
+        }
+        catch (Exception ex)
+        {
+            // Without a result the run settles here, so that nothing waits for it. Otherwise a no-op.
+            if (ex is OperationCanceledException)
+                completion.TrySetCanceled(CancellationToken.None);
+            else
+                completion.TrySetException(ex);
+            _ = completion.Task.Exception; // Observed: the future hands out the execution instead.
+            throw;
+        }
+    }
+
+    /// <summary>
+    ///     Writes the result of a run and gives its wait the position of that result. The caller holds
+    ///     the gate until the wait is settled, so that combinators see the results of concurrent runs
+    ///     in the order the journal gets them.
+    /// </summary>
+    private void WriteRunResult(Gen.ProposeRunCompletionMessage proposal, CompletionSource completion)
+    {
+        WriteCommand(MessageType.ProposeRunCompletion, proposal);
+        completion.ArrivalOrder = _arrivals.Next();
     }
 
     // ------- Calls and sends -------
@@ -1324,10 +1357,8 @@ internal sealed partial class InvocationStateMachine
         // Set Closed BEFORE flushing to prevent re-entry if FlushAsync throws.
         State = InvocationState.Closed;
 
-        WriteCommand(MessageType.OutputCommand, ProtobufCodec.CreateOutputCommand(output.Span));
-
-        _writer.WriteHeaderOnly(MessageType.End);
-        await FlushAsync(ct).ConfigureAwait(false);
+        await WriteLastAsync(MessageType.OutputCommand, ProtobufCodec.CreateOutputCommand(output.Span), ct)
+            .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1341,10 +1372,8 @@ internal sealed partial class InvocationStateMachine
 
         State = InvocationState.Closed;
 
-        WriteCommand(MessageType.OutputCommand, ProtobufCodec.CreateOutputFailure(code, message));
-
-        _writer.WriteHeaderOnly(MessageType.End);
-        await FlushAsync(ct).ConfigureAwait(false);
+        await WriteLastAsync(MessageType.OutputCommand, ProtobufCodec.CreateOutputFailure(code, message), ct)
+            .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1380,11 +1409,8 @@ internal sealed partial class InvocationStateMachine
 
         State = InvocationState.Closed;
 
-        WriteCommand(MessageType.Error,
-            ProtobufCodec.CreateErrorMessage(code, message, behavior, relatedCommandIndex));
-
-        _writer.WriteHeaderOnly(MessageType.End);
-        await FlushAsync(ct).ConfigureAwait(false);
+        await WriteLastAsync(MessageType.Error,
+            ProtobufCodec.CreateErrorMessage(code, message, behavior, relatedCommandIndex), ct).ConfigureAwait(false);
     }
 
     // ------- Suspension -------
@@ -1426,8 +1452,8 @@ internal sealed partial class InvocationStateMachine
         // check for an earlier cancel is needed: it fails every wait, leaving nothing to suspend on.
         signalIds.Insert(0, CancelSignalIndex);
 
-        WriteCommand(MessageType.Suspension,
-            ProtobufCodec.CreateSuspensionMessage(NegotiatedVersion, completionIds, signalIds, namedSignals));
-        await FlushAsync(ct).ConfigureAwait(false);
+        await WriteLastAsync(MessageType.Suspension,
+            ProtobufCodec.CreateSuspensionMessage(NegotiatedVersion, completionIds, signalIds, namedSignals), ct)
+            .ConfigureAwait(false);
     }
 }

@@ -351,8 +351,8 @@ public class InvocationStateMachineTests : IDisposable
         using var sm = CreateSm();
         sm.Initialize("inv-1", "", 0, 0);
 
-        await Assert.ThrowsAsync<TerminalException>(async () =>
-            await sm.RunFutureAsync<int>("effect", () => throw Declined, CancellationToken.None));
+        var (_, execution) = sm.RunFutureAsync<int>("effect", () => throw Declined, CancellationToken.None);
+        await Assert.ThrowsAsync<TerminalException>(() => execution!);
 
         AssertTerminalRunFailure(await DrainOutboundAsync());
     }

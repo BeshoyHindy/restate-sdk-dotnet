@@ -83,14 +83,10 @@ internal sealed class DefaultContext : Restate.Sdk.Context
 
     public override IDurableFuture<T> RunAsync<T>(string name, Func<Task<T>> action)
     {
-        var task = _stateMachine.RunFutureAsync(name, action, Aborted);
-        if (task.IsCompletedSuccessfully)
-        {
-            var (_, result) = task.Result;
-            return DurableFuture<T>.Completed(result);
-        }
-
-        return new LazyRunFuture<T>(task);
+        var (completion, execution) = _stateMachine.RunFutureAsync(name, action, Aborted);
+        return execution is null
+            ? new DurableFuture<T>(completion, _stateMachine.JsonOptions)
+            : new RunFuture<T>(completion, execution);
     }
 
     public override IDurableFuture Timer(TimeSpan duration)
@@ -287,7 +283,7 @@ internal sealed class DefaultContext : Restate.Sdk.Context
             return new DurableFuture<T>(tcs, _stateMachine.JsonOptions, serde: payloadSerde);
 
         return new LazyNotificationFuture<T>(AwaitFlush(flushTask, tcs), _stateMachine.JsonOptions,
-            serde: payloadSerde);
+            serde: payloadSerde, wait: tcs);
     }
 
     public override IDurableFuture<T> Signal<T>(string name)
@@ -312,7 +308,7 @@ internal sealed class DefaultContext : Restate.Sdk.Context
         if (flushTask.IsCompletedSuccessfully)
             return new DurableFuture<T>(tcs, _stateMachine.JsonOptions);
 
-        return new LazyNotificationFuture<T>(AwaitFlush(flushTask, tcs), _stateMachine.JsonOptions);
+        return new LazyNotificationFuture<T>(AwaitFlush(flushTask, tcs), _stateMachine.JsonOptions, wait: tcs);
     }
 
     private static async ValueTask<TaskCompletionSource<CompletionResult>> AwaitFlush(

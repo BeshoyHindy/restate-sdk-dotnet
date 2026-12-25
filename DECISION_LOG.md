@@ -329,3 +329,18 @@ negotiation range and the single vendored proto; this entry amends only its last
 **Alternatives:**
 - Leave the handler parked and never unwind it: rejected, because each suspended invocation would keep its memory
 - Suspend as soon as the input closes: rejected, because the handler may need no further result
+
+## 28. A RunAsync Is Journaled at the Call and Writes Nothing after the Attempt
+
+**Decision:** `RunAsync` takes its completion id and writes its `RunCommand` when the handler calls it. The result follows when the closure ends. All frames of an attempt go through one lock, which refuses every frame after the last one. The result of a run gets its place among the delivered results at the moment it is written, so `Race` and `Any` rank runs by it.
+
+**Context:** The command used to be written when the closure ended. A replay asks for runs in call order, so runs that ended in another order did not replay, or swapped results when they had the same name. Two runs that ended together wrote over each other. A run that ended after its attempt wrote into the response of another invocation, because the host uses the response writer again.
+
+**Rationale:**
+- The call order is the only order that every attempt has in common
+- The write and the place of a result must be one step, or two runs can be journaled in the order in which `Race` did not see them
+
+**Alternatives:**
+- Wait for open runs before the attempt ends: rejected for now, because a handler that returns would then wait for work it did not ask for
+
+A plain `Run` is still journaled when its closure has ended, because the handler does nothing else meanwhile. Against a call or a signal, a run is ranked by when this process saw the two results, and the server can record them the other way around when they arrive together.

@@ -33,8 +33,8 @@ internal sealed class CompletionSource : TaskCompletionSource<CompletionResult>
 
     /// <summary>
     ///     The <see cref="ArrivalClock" /> position of the delivered result, or 0 when no result
-    ///     was delivered: still pending, poisoned, or resolved locally (a re-executed Run proposing
-    ///     its own result). A cancelled wait has the position of the cancel.
+    ///     was delivered: still pending or poisoned. A cancelled wait has the position of the cancel, and
+    ///     a Run executed in this attempt the position at which its result was written.
     /// </summary>
     public long ArrivalOrder
     {

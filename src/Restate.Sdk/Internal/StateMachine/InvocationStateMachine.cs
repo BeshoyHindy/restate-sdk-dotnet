@@ -59,7 +59,7 @@ internal sealed partial class InvocationStateMachine : IDisposable
 
     // Reusable buffer for serialization — avoids allocating ArrayBufferWriter<byte> per call.
     // The returned ReadOnlyMemory is only valid until the next Serialize call.
-    // Thread-safe: each InvocationStateMachine handles a single invocation with no concurrent access.
+    // Only the handler's own operations use it: a RunAsync that ends beside them has SerializeToArray.
     private readonly ArrayBufferWriter<byte> _serializeBuffer = new(256);
     private readonly ProtocolWriter _writer;
     private Dictionary<string, ReadOnlyMemory<byte>>? _initialState;
@@ -71,6 +71,13 @@ internal sealed partial class InvocationStateMachine : IDisposable
     // Reusable Utf8JsonWriter — avoids allocating a new writer per Serialize call.
     // Reset() is called before each use to point at _serializeBuffer.
     private Utf8JsonWriter? _jsonWriter;
+
+    // Runs started with RunAsync end on the thread pool while the handler goes on, so every frame of
+    // the attempt is written under this gate. It shuts with the last frame, because the host uses the
+    // response writer again for another request.
+    private readonly Lock _gate = new();
+    private readonly SemaphoreSlim _flushing = new(1, 1);
+    private bool _shut;
 
     // Tracks ArrayPool rentals from CopyToPooled for batch return on Dispose.
     private List<byte[]>? _rentedBuffers;
@@ -274,21 +281,48 @@ internal sealed partial class InvocationStateMachine : IDisposable
         throw new InvalidOperationException($"Cannot {operation} in state {state}");
     }
 
-    private void WriteCommand(MessageType type, ReadOnlySpan<byte> payload)
+    /// <summary>
+    ///     Writes a command from a Google.Protobuf IMessage, serializing directly into the protocol
+    ///     writer's buffer. Writes nothing once the attempt has ended.
+    /// </summary>
+    private void WriteCommand(MessageType type, IMessage message)
     {
-        Log.WritingCommand(Logger, InvocationId, type, payload.Length);
-        _writer.WriteMessage(type, payload);
-    }
-
-    private void WriteCommand(MessageType type, ReadOnlyMemory<byte> payload)
-    {
-        WriteCommand(type, payload.Span);
+        lock (_gate)
+        {
+            if (!_shut)
+                WriteFrame(type, message);
+        }
     }
 
     /// <summary>
-    ///     Writes a command from a Google.Protobuf IMessage, serializing directly into the protocol writer's buffer.
+    ///     Writes and flushes the frame that ends the attempt, followed by an End frame unless it is a
+    ///     suspension, and shuts the gate.
     /// </summary>
-    private void WriteCommand(MessageType type, IMessage message)
+    private async ValueTask WriteLastAsync(MessageType type, IMessage message, CancellationToken ct)
+    {
+        lock (_gate)
+        {
+            if (_shut)
+                return;
+            _shut = true;
+            WriteFrame(type, message);
+            if (type != MessageType.Suspension)
+                _writer.WriteHeaderOnly(MessageType.End);
+        }
+
+        await FlushAsync(true, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Lets no more frames through. The attempt may have ended without a last frame.</summary>
+    internal void Shut()
+    {
+        lock (_gate)
+        {
+            _shut = true;
+        }
+    }
+
+    private void WriteFrame(MessageType type, IMessage message)
     {
         var size = message.CalculateSize();
         Log.WritingCommand(Logger, InvocationId, type, size);
@@ -299,22 +333,31 @@ internal sealed partial class InvocationStateMachine : IDisposable
 
     internal ValueTask FlushAsync(CancellationToken ct)
     {
-        Log.Flushing(Logger, InvocationId);
-        var task = _writer.FlushAsync(ct);
-        if (task.IsCompletedSuccessfully)
-        {
-            _ = task.Result;
-            Log.FlushCompleted(Logger, InvocationId);
-            return ValueTask.CompletedTask;
-        }
-
-        return AwaitFlush(task);
+        return FlushAsync(false, ct);
     }
 
-    private async ValueTask AwaitFlush(ValueTask<FlushResult> task)
+    private async ValueTask FlushAsync(bool lastFrame, CancellationToken ct)
     {
-        await task.ConfigureAwait(false);
-        Log.FlushCompleted(Logger, InvocationId);
+        // One at a time: a pipe refuses a flush while another one is pending.
+        await _flushing.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            ValueTask<FlushResult> flush;
+            lock (_gate)
+            {
+                if (_shut && !lastFrame)
+                    return;
+                Log.Flushing(Logger, InvocationId);
+                flush = _writer.FlushAsync(ct);
+            }
+
+            await flush.ConfigureAwait(false);
+            Log.FlushCompleted(Logger, InvocationId);
+        }
+        finally
+        {
+            _flushing.Release();
+        }
     }
 
     private Utf8JsonWriter GetJsonWriter()
@@ -334,6 +377,19 @@ internal sealed partial class InvocationStateMachine : IDisposable
         JsonSerializer.Serialize(writer, value, JsonOptions);
         writer.Flush();
         return _serializeBuffer.WrittenMemory;
+    }
+
+    /// <summary>
+    ///     Serializes like <see cref="Serialize{T}" /> but not into the shared buffer, for code that
+    ///     runs beside the handler.
+    /// </summary>
+    private byte[] SerializeToArray<T>(T value)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using var writer = new Utf8JsonWriter(buffer, WriterOptions);
+        JsonSerializer.Serialize(writer, value, JsonOptions);
+        writer.Flush();
+        return buffer.WrittenSpan.ToArray();
     }
 
     /// <summary>Deserializes a value using generic <see cref="JsonSerializer" /> — no typeof, AOT-safe.</summary>
