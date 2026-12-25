@@ -16,6 +16,7 @@
 
     <!-- Used by the examples only. -->
     <ItemGroup>
+        <PackageReference Include="Amazon.Lambda.RuntimeSupport"/>
         <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol"/>
         <PackageReference Include="OpenTelemetry.Extensions.Hosting"/>
         <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore"/>

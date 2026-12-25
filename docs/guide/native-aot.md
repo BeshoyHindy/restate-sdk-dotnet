@@ -54,6 +54,8 @@ A native program starts fast and needs no .NET runtime. It also has no reflectio
 
 `AddRestateGenerated` registers every public service in the project. `BuildAot` ignores services that you add with `AddService`.
 
+For AWS Lambda, see [Native AOT on Lambda](lambda.md#native-aot).
+
 The [NativeAotGreeter sample](https://github.com/BeshoyHindy/restate-sdk-dotnet/tree/main/samples/NativeAotGreeter) is a complete project.
 
 ## Which types to list
