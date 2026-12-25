@@ -116,17 +116,6 @@ alternatives considered, and rationale.
 - Without registration, client methods throw `NotSupportedException` with a helpful message
 - Simple and explicit — no magic or auto-generation needed
 
-## Comparison with Official SDKs
-
-| Feature | Java | TypeScript | Go | Rust | Python | **.NET (this)** |
-|---------|------|------------|-----|------|--------|-----------------|
-| Context types | Interfaces | Classes | Interfaces | Traits | Classes | **Abstract classes + interfaces** |
-| Code generation | Annotation processor | None | codegen CLI | Proc macros | None | **Roslyn source generator** |
-| Testing | TestRestateRuntime | Mock utilities | Minimal | Minimal | Minimal | **Mock context classes** |
-| Handler registration | Annotation scan | Manual | Manual | Attribute macros | Decorators | **Source generator + attributes** |
-| State typing | StateKey | String keys | String keys | String keys | String keys | **StateKey\<T\>** |
-| Protocol version | v5-v6 | v5-v6 | v5-v6 | v5-v6 | v5-v6 | **v5-v6** |
-
 ## 11. Suspension via Poison-on-EOF
 
 **Decision:** When the input stream reaches EOF, `CompletionManager.Poison()` fails every pending durable wait with an internal `SuspensionException`; the handler unwinds naturally at exactly the awaits it is blocked on, and the SDK emits a `SuspensionMessage` listing the pending completion/signal ids and the built-in CANCEL signal (legacy fields on v5/v6 streams, `awaiting_on` on v7) without an `End` frame. The runtime resumes only for what is listed, so CANCEL is what lets a suspended invocation be cancelled.
@@ -356,3 +345,9 @@ A plain `Run` is still journaled when its closure has ended, because the handler
 
 **Alternatives:**
 - Refuse the second delivery at the sender: not possible, because the ingress accepts it before the SDK sees it
+
+## 30. The PR Title Check Is Required (amends #15)
+
+**Decision:** `Validate PR title` is a required check on `main`, with the four that entry 15 lists.
+
+**Context:** Pull requests are squash-merged, so the title becomes the commit subject, and release-please reads that subject to choose the next version and to write the changelog.

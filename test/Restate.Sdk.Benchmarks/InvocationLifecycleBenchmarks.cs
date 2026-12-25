@@ -11,7 +11,6 @@ namespace Restate.Sdk.Benchmarks;
 
 /// <summary>
 ///     Layer 2 benchmarks: full invocation lifecycle through InvocationStateMachine.
-///     These are the cross-SDK comparable scenarios defined in CROSS_SDK_BENCHMARK_SPEC.md.
 ///     Each benchmark measures complete SDK overhead including protocol parsing,
 ///     journal management, serialization, and command writing.
 /// </summary>
