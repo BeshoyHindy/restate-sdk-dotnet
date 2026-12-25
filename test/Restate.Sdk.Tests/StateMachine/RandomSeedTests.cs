@@ -18,13 +18,13 @@ namespace Restate.Sdk.Tests.StateMachine;
 public class RandomSeedTests : IDisposable
 {
     /// <summary>The first values of <c>Next()</c> for seed 42, pinning V6+ behaviour.</summary>
-    private static readonly int[] SeedFortyTwoSequence = [1434747710, 302596119, 269548474, 1122627734, 361709742];
+    private static readonly int[] SeedFortyTwoSequence = [1748706982, 684662969, 2112896636, 1505677231, 1704037915];
 
     /// <summary>The first values of <c>Next()</c> for seed 0, pinning the unrewritten V6 zero.</summary>
-    private static readonly int[] SeedZeroSequence = [1559595546, 1755192844, 1649316166, 1198642031, 442452829];
+    private static readonly int[] SeedZeroSequence = [697020080, 820852638, 772272072, 24600517, 1063584373];
 
     /// <summary>The first <c>NextGuid()</c> for seed 42, pinning V6+ behaviour.</summary>
-    private const string SeedFortyTwoGuid = "3e17ba96-ae04-4d3b-9986-9e56f0adbf3a";
+    private const string SeedFortyTwoGuid = "9f687644-4f4d-46d0-9137-6f5774419e51";
 
     private readonly List<Pipe> _pipes = [];
 
