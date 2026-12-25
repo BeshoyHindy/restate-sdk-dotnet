@@ -53,6 +53,7 @@ test/
 ├── Restate.Sdk.Tests/        Core SDK tests
 ├── Restate.Sdk.Generators.Tests/  Generator tests
 └── Restate.Sdk.Benchmarks/   BenchmarkDotNet microbenchmarks
+test-services/                 Services for the Restate conformance suite
 samples/                       Working sample applications
 ```
 

@@ -23,6 +23,9 @@
         <Project Path="src/Restate.Sdk.Testing.Containers/Restate.Sdk.Testing.Containers.csproj"/>
         <Project Path="src/Restate.Sdk.Lambda/Restate.Sdk.Lambda.csproj"/>
     </Folder>
+    <Folder Name="/test-services/">
+        <Project Path="test-services/Restate.Sdk.TestServices.csproj"/>
+    </Folder>
     <Folder Name="/test/">
         <Project Path="test/Restate.Sdk.Generators.Tests/Restate.Sdk.Generators.Tests.csproj"/>
         <Project Path="test/Restate.Sdk.Tests/Restate.Sdk.Tests.csproj"/>

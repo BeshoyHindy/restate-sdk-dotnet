@@ -1,0 +1,89 @@
+exclusions:
+  default:
+    # A cancel is not passed on to the calls the cancelled invocation waits for.
+    - "dev.restate.sdktesting.tests.Cancellation.cancelFromAdminAPI"
+    - "dev.restate.sdktesting.tests.Cancellation.cancelFromContext"
+    # Service protocol v8 is not supported.
+    - "dev.restate.sdktesting.tests.GetStateWithProjection.valueAbsent"
+    - "dev.restate.sdktesting.tests.GetStateWithProjection.valuePresent"
+    # Handlers can only read and write JSON, not raw bytes.
+    - "dev.restate.sdktesting.tests.Ingress.rawHandler"
+    # The SDK does not tell the server that a handler is only waiting, so the server cannot suspend it early.
+    - "dev.restate.sdktesting.tests.Preemption.preemptWhileAwaiting"
+    - "dev.restate.sdktesting.tests.Preemption.preemptWhileAwaitingSignal"
+    # When a signal is delivered twice, the SDK keeps only one of the deliveries.
+    - "dev.restate.sdktesting.tests.Signals.sameSignalDeliveredTwiceWhileAwaitingSomethingElse"
+    # Random programs. They hit the signal problem above, and state set just before a wait is sent too late.
+    - "dev.restate.sdktesting.tests.SignalsFuzz.randomAwaitsAndSignals"
+    # TerminalException carries no metadata.
+    - "dev.restate.sdktesting.tests.UserErrors.failSeveralTimesWithMetadata"
+    - "dev.restate.sdktesting.tests.UserErrors.internalCallFailurePropagationWithMetadata"
+    - "dev.restate.sdktesting.tests.UserErrors.invokeTerminallyFailingCallWithMetadata"
+    - "dev.restate.sdktesting.tests.UserErrors.sideEffectWithTerminalErrorWithMetadata"
+  alwaysSuspending:
+    # A cancel is not passed on to the calls the cancelled invocation waits for.
+    - "dev.restate.sdktesting.tests.Cancellation.cancelFromAdminAPI"
+    - "dev.restate.sdktesting.tests.Cancellation.cancelFromContext"
+    # Run continues before the server has stored its result.
+    - "dev.restate.sdktesting.tests.RunFlush.flush"
+    # When a signal is delivered twice, the SDK keeps only one of the deliveries.
+    - "dev.restate.sdktesting.tests.Signals.sameSignalDeliveredTwiceWhileAwaitingSomethingElse"
+    # Random programs that hit the signal problem above.
+    - "dev.restate.sdktesting.tests.SignalsFuzz.randomAwaitsAndSignals"
+    # TerminalException carries no metadata.
+    - "dev.restate.sdktesting.tests.UserErrors.failSeveralTimesWithMetadata"
+    - "dev.restate.sdktesting.tests.UserErrors.internalCallFailurePropagationWithMetadata"
+    - "dev.restate.sdktesting.tests.UserErrors.invokeTerminallyFailingCallWithMetadata"
+    - "dev.restate.sdktesting.tests.UserErrors.sideEffectWithTerminalErrorWithMetadata"
+  singleThreadSinglePartition:
+    # A cancel is not passed on to the calls the cancelled invocation waits for.
+    - "dev.restate.sdktesting.tests.Cancellation.cancelFromAdminAPI"
+    - "dev.restate.sdktesting.tests.Cancellation.cancelFromContext"
+    # Handlers can only read and write JSON, not raw bytes.
+    - "dev.restate.sdktesting.tests.Ingress.rawHandler"
+    # When a signal is delivered twice, the SDK keeps only one of the deliveries.
+    - "dev.restate.sdktesting.tests.Signals.sameSignalDeliveredTwiceWhileAwaitingSomethingElse"
+    # Random programs. They hit the signal problem above, and state set just before a wait is sent too late.
+    - "dev.restate.sdktesting.tests.SignalsFuzz.randomAwaitsAndSignals"
+    # TerminalException carries no metadata.
+    - "dev.restate.sdktesting.tests.UserErrors.failSeveralTimesWithMetadata"
+    - "dev.restate.sdktesting.tests.UserErrors.internalCallFailurePropagationWithMetadata"
+    - "dev.restate.sdktesting.tests.UserErrors.invokeTerminallyFailingCallWithMetadata"
+    - "dev.restate.sdktesting.tests.UserErrors.sideEffectWithTerminalErrorWithMetadata"
+  lazyState:
+    # Service protocol v8 is not supported.
+    - "dev.restate.sdktesting.tests.GetStateWithProjection.valueAbsent"
+    - "dev.restate.sdktesting.tests.GetStateWithProjection.valuePresent"
+  threeNodes:
+    # A cancel is not passed on to the calls the cancelled invocation waits for.
+    - "dev.restate.sdktesting.tests.Cancellation.cancelFromAdminAPI"
+    - "dev.restate.sdktesting.tests.Cancellation.cancelFromContext"
+    # Service protocol v8 is not supported.
+    - "dev.restate.sdktesting.tests.GetStateWithProjection.valueAbsent"
+    - "dev.restate.sdktesting.tests.GetStateWithProjection.valuePresent"
+    # Handlers can only read and write JSON, not raw bytes.
+    - "dev.restate.sdktesting.tests.Ingress.rawHandler"
+    # When a signal is delivered twice, the SDK keeps only one of the deliveries.
+    - "dev.restate.sdktesting.tests.Signals.sameSignalDeliveredTwiceWhileAwaitingSomethingElse"
+    # Random programs. They hit the signal problem above, and state set just before a wait is sent too late.
+    - "dev.restate.sdktesting.tests.SignalsFuzz.randomAwaitsAndSignals"
+    # TerminalException carries no metadata.
+    - "dev.restate.sdktesting.tests.UserErrors.failSeveralTimesWithMetadata"
+    - "dev.restate.sdktesting.tests.UserErrors.internalCallFailurePropagationWithMetadata"
+    - "dev.restate.sdktesting.tests.UserErrors.invokeTerminallyFailingCallWithMetadata"
+    - "dev.restate.sdktesting.tests.UserErrors.sideEffectWithTerminalErrorWithMetadata"
+  threeNodesAlwaysSuspending:
+    # A cancel is not passed on to the calls the cancelled invocation waits for.
+    - "dev.restate.sdktesting.tests.Cancellation.cancelFromAdminAPI"
+    - "dev.restate.sdktesting.tests.Cancellation.cancelFromContext"
+    # Run continues before the server has stored its result.
+    - "dev.restate.sdktesting.tests.RunFlush.flush"
+    # When a signal is delivered twice, the SDK keeps only one of the deliveries.
+    - "dev.restate.sdktesting.tests.Signals.sameSignalDeliveredTwiceWhileAwaitingSomethingElse"
+    # Random programs that hit the signal problem above.
+    - "dev.restate.sdktesting.tests.SignalsFuzz.randomAwaitsAndSignals"
+    # TerminalException carries no metadata.
+    - "dev.restate.sdktesting.tests.UserErrors.failSeveralTimesWithMetadata"
+    - "dev.restate.sdktesting.tests.UserErrors.internalCallFailurePropagationWithMetadata"
+    - "dev.restate.sdktesting.tests.UserErrors.invokeTerminallyFailingCallWithMetadata"
+    - "dev.restate.sdktesting.tests.UserErrors.sideEffectWithTerminalErrorWithMetadata"
