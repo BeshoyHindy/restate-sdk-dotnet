@@ -108,9 +108,13 @@ on `outcome` of `error` rather than "anything that is not `success`".
 ## Invocation spans
 
 Every invocation attempt opens one span on the `Restate.Sdk` source, named `{Service}/{Handler}`
-with `ActivityKind.Server`. If the invocation carries a `traceparent` header — with `tracestate`
-alongside it when present — the span is parented to that remote context, so it joins the caller's
-trace rather than starting a new one.
+with `ActivityKind.Server`. Its parent is the first of these that exists:
+
+1. The server's span for this attempt. The server sends it in the `traceparent` header of the
+   request, or of the Lambda event, when its own tracing is on. If you also record the spans of
+   ASP.NET Core, its request span sits in between.
+2. The original caller's span, from the `traceparent` header the caller sent to the ingress.
+3. The current activity.
 
 | Tag | Set |
 |-----|-----|

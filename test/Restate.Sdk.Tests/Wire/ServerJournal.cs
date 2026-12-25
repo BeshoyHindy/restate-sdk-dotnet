@@ -58,6 +58,9 @@ internal sealed class ServerJournal
 
     public string Key { get; init; } = "";
 
+    /// <summary>The headers the server adds to the HTTP request of every attempt.</summary>
+    public Dictionary<string, string> RequestHeaders { get; } = [];
+
     /// <summary>
     ///     How the last attempt ended: <c>output "json"</c>, <c>failed 409</c>, <c>error 570</c>,
     ///     <c>suspended</c>, or <c>none</c> when it wrote no last frame.
@@ -70,6 +73,14 @@ internal sealed class ServerJournal
     public static Gen.Value Json<T>(T value)
     {
         return new Gen.Value { Content = ByteString.CopyFrom(JsonSerializer.SerializeToUtf8Bytes(value)) };
+    }
+
+    /// <summary>Adds a header the original caller sent, which the server stores with the input.</summary>
+    public void AddCallerHeader(string name, string value)
+    {
+        var input = Gen.InputCommandMessage.Parser.ParseFrom(_entries[0].Payload);
+        input.Headers.Add(new Gen.Header { Key = name, Value = value });
+        _entries[0] = Frame.Of(MessageType.InputCommand, input);
     }
 
     /// <summary>The start of an attempt: the StartMessage and the whole journal.</summary>
