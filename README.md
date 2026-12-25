@@ -209,6 +209,7 @@ The `Context` object provides durable operations that are automatically journale
 // Side effects (journaled, replayed on retries)
 var result = await ctx.Run("name", async () => await FetchDataAsync());
 var value = await ctx.Run("name", () => ComputeSync());
+await ctx.Run("name", () => stream.WriteAsync(data)); // Run awaits a Task or ValueTask
 
 // Side effects with retry policy (custom backoff per operation)
 var data = await ctx.Run("fetch", async () => await FetchDataAsync(),

@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -49,10 +50,30 @@ public interface IContext
     ///     round-trip through the configured serializer and callers must not rely on reference
     ///     identity.
     /// </remarks>
+    [OverloadResolutionPriority(2)]
     ValueTask<T> Run<T>(string name, Func<Task<T>> action);
 
     /// <summary>Executes an async void side effect durably.</summary>
+    [OverloadResolutionPriority(2)]
     ValueTask Run(string name, Func<Task> action);
+
+    /// <inheritdoc cref="Run{T}(string, Func{Task{T}})" />
+    [OverloadResolutionPriority(1)]
+    ValueTask<T> Run<T>(string name, Func<ValueTask<T>> action) => Run(name, () => action().AsTask());
+
+    /// <inheritdoc cref="Run(string, Func{Task})" />
+    [OverloadResolutionPriority(1)]
+    ValueTask Run(string name, Func<ValueTask> action) => Run(name, () => action().AsTask());
+
+    /// <inheritdoc cref="Run{T}(string, Func{Task{T}}, RetryPolicy)" />
+    [OverloadResolutionPriority(1)]
+    ValueTask<T> Run<T>(string name, Func<ValueTask<T>> action, RetryPolicy retryPolicy) =>
+        Run(name, () => action().AsTask(), retryPolicy);
+
+    /// <inheritdoc cref="Run(string, Func{Task}, RetryPolicy)" />
+    [OverloadResolutionPriority(1)]
+    ValueTask Run(string name, Func<ValueTask> action, RetryPolicy retryPolicy) =>
+        Run(name, () => action().AsTask(), retryPolicy);
 
     /// <summary>Executes a synchronous side effect durably. The result is journaled and replayed on retries.</summary>
     /// <inheritdoc cref="Run{T}(string, Func{Task{T}})" path="/remarks" />
@@ -70,11 +91,13 @@ public interface IContext
     ///     The SDK retries locally with exponential backoff before propagating failures.
     /// </summary>
     /// <inheritdoc cref="Run{T}(string, Func{Task{T}})" path="/remarks" />
+    [OverloadResolutionPriority(2)]
     ValueTask<T> Run<T>(string name, Func<Task<T>> action, RetryPolicy retryPolicy);
 
     /// <summary>
     ///     Executes an async void side effect durably with a custom retry policy.
     /// </summary>
+    [OverloadResolutionPriority(2)]
     ValueTask Run(string name, Func<Task> action, RetryPolicy retryPolicy);
 
     /// <summary>
