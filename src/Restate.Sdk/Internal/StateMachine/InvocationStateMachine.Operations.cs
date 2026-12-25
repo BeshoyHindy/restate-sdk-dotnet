@@ -54,30 +54,8 @@ internal sealed partial class InvocationStateMachine
     {
         var replay = TakeReplayEntry(JournalEntryType.Run, new CommandFields { Name = name });
         completionId = ProtobufCodec.ParseCommandCompletionId(replay.CommandType, replay.Result.Span);
-        Log.AwaitingCompletion(Logger, InvocationId, (int)completionId);
-        tcs = _completions.GetOrRegister((int)completionId);
-        return HasStoredCompletion(tcs.Task);
-    }
-
-    /// <summary>
-    ///     True when the task settled with a genuine journaled outcome — a completion result or a
-    ///     terminal failure. Pending and suspension-poisoned tasks mean no notification for this
-    ///     id was (or ever will be) delivered by the runtime.
-    /// </summary>
-    private static bool HasStoredCompletion(Task<CompletionResult> task)
-    {
-        if (task.IsCompletedSuccessfully)
-            return true;
-        if (!task.IsFaulted)
-            return false;
-
-        foreach (var inner in task.Exception!.InnerExceptions)
-        {
-            if (inner is TerminalException)
-                return true;
-        }
-
-        return false;
+        tcs = _completions.FindDelivered((int)completionId) ?? new CompletionSource();
+        return tcs.Task.IsCompleted;
     }
 
     /// <summary>Awaits and deserializes a stored Run completion.</summary>
@@ -104,8 +82,7 @@ internal sealed partial class InvocationStateMachine
         WriteRunProposal(completionId, serialized.Span);
         await FlushAsync(ct).ConfigureAwait(false);
 
-        // Resolve the registered wait locally (a no-op if EOF poisoned it meanwhile) so
-        // combinators observing this run's future see the result immediately, like the live path.
+        // Resolve the wait locally so combinators observing this run's future see the result immediately, like the live path.
         tcs.TrySetResult(CompletionResult.Success(CopyToPooled(serialized)));
         Log.SideEffectExecuted(Logger, name, InvocationId);
         return result;
@@ -305,7 +282,7 @@ internal sealed partial class InvocationStateMachine
 
     /// <summary>
     ///     The already-journaled RunCommand a re-executed closure belongs to: the completion id
-    ///     parsed from the replayed command, and the wait replay registered for it.
+    ///     parsed from the replayed command, and the wait its result resolves.
     /// </summary>
     private readonly record struct ReplayedRun(uint CompletionId, TaskCompletionSource<CompletionResult> Wait);
 

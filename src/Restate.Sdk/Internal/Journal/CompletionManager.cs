@@ -33,8 +33,8 @@ internal sealed class CompletionSource : TaskCompletionSource<CompletionResult>
 
     /// <summary>
     ///     The <see cref="ArrivalClock" /> position of the delivered result, or 0 when no result
-    ///     was delivered: still pending, poisoned, cancelled, or resolved locally (a re-executed
-    ///     Run proposing its own result).
+    ///     was delivered: still pending, poisoned, or resolved locally (a re-executed Run proposing
+    ///     its own result). A cancelled wait has the position of the cancel.
     /// </summary>
     public long ArrivalOrder
     {
@@ -114,6 +114,9 @@ internal sealed class CompletionManager<TKey> where TKey : notnull
     // invocation must fail terminally, not suspend into a wake-up loop.
     private volatile TerminalException? _terminalFault;
 
+    // The position of the CANCEL signal among the delivered results; written before the fault.
+    private long _faultOrder;
+
     /// <param name="arrivals">
     ///     The clock numbering delivered results, shared with the invocation's other managers.
     ///     A manager given none numbers its own arrivals, which is enough when nothing compares
@@ -133,7 +136,7 @@ internal sealed class CompletionManager<TKey> where TKey : notnull
             // enumerates the dictionary concurrently with this registration, and makes waits
             // registered after the input closed (or cancellation) fail immediately.
             if (_terminalFault is { } fault)
-                _ = tcs.TrySetException(fault);
+                FailWithFault(tcs, fault);
             else if (_poisoned)
                 FailWithSuspension(tcs);
             return tcs;
@@ -157,7 +160,7 @@ internal sealed class CompletionManager<TKey> where TKey : notnull
         }
 
         if (_terminalFault is { } lateFault)
-            _ = tcs.TrySetException(lateFault);
+            FailWithFault(tcs, lateFault);
         else if (_poisoned)
             FailWithSuspension(tcs);
         return tcs;
@@ -172,23 +175,40 @@ internal sealed class CompletionManager<TKey> where TKey : notnull
             // Double-check after insertion (see Register). TrySetException is a no-op on
             // slots that already resolved, so early results are never clobbered.
             if (_terminalFault is { } fault)
-                _ = slot.Tcs.TrySetException(fault);
+                FailWithFault(slot.Tcs, fault);
             else if (_poisoned)
                 FailWithSuspension(slot.Tcs);
             return slot.Tcs;
         }
 
-        // An early completion arrived before we registered — create a pre-resolved TCS that
-        // keeps the position the result was delivered at.
-        var earlyTcs = new CompletionSource { ArrivalOrder = slot.ArrivalOrder };
-        if (slot.Kind == CompletionSlot.SlotKind.Result)
-            earlyTcs.SetResult(slot.Result);
-        else if (slot.Kind == CompletionSlot.SlotKind.Failure)
-            earlyTcs.SetException(slot.Exception);
+        // An early completion arrived before we registered. One delivered after a cancel comes too
+        // late: when the cancel arrived, it failed this wait.
+        CompletionSource earlyTcs;
+        if (_terminalFault is { } cancelled && slot.ArrivalOrder > _faultOrder)
+        {
+            earlyTcs = new CompletionSource();
+            FailWithFault(earlyTcs, cancelled);
+        }
+        else
+        {
+            earlyTcs = Resolved(slot);
+        }
 
         // Replace the stored value with the TCS (not strictly required, but keeps the dictionary clean).
         _slots.TryUpdate(entryIndex, new CompletionSlot(earlyTcs), slot);
         return earlyTcs;
+    }
+
+    /// <summary>
+    ///     The outcome the runtime already delivered for a replayed Run, or null. It counts also
+    ///     when it was delivered after a cancel, because undo steps run then. No wait is registered,
+    ///     so neither a cancel nor the end of the input can settle a Run that has to execute again.
+    /// </summary>
+    public CompletionSource? FindDelivered(TKey entryIndex)
+    {
+        return _slots.TryGetValue(entryIndex, out var slot) && slot.Kind != CompletionSlot.SlotKind.Tcs
+            ? Resolved(slot)
+            : null;
     }
 
     /// <summary>
@@ -220,6 +240,14 @@ internal sealed class CompletionManager<TKey> where TKey : notnull
         {
             if (slot.Kind == CompletionSlot.SlotKind.Tcs)
             {
+                // The cancel fails the wait, also when the handler registered it only just now and
+                // has not failed it yet.
+                if (_terminalFault is { } fault)
+                {
+                    FailWithFault(slot.Tcs, fault);
+                    return false;
+                }
+
                 slot.Tcs.ArrivalOrder = arrivalOrder;
                 return slot.Tcs.TrySetResult(result);
             }
@@ -238,6 +266,14 @@ internal sealed class CompletionManager<TKey> where TKey : notnull
         {
             if (slot.Kind == CompletionSlot.SlotKind.Tcs)
             {
+                // The cancel fails the wait, also when the handler registered it only just now and
+                // has not failed it yet.
+                if (_terminalFault is { } fault)
+                {
+                    FailWithFault(slot.Tcs, fault);
+                    return false;
+                }
+
                 slot.Tcs.ArrivalOrder = arrivalOrder;
                 return slot.Tcs.TrySetException(new TerminalException(message, code));
             }
@@ -278,16 +314,24 @@ internal sealed class CompletionManager<TKey> where TKey : notnull
     /// <summary>
     ///     Fails every pending wait — and every wait registered afterwards — with the given
     ///     terminal exception. Used when the runtime delivers the built-in CANCEL signal.
-    ///     Slots already holding results are untouched, so replayed completions still resolve.
+    ///     Results delivered before the cancel still resolve their waits. Results delivered after
+    ///     it do not, so a replay fails the waits that failed when the cancel arrived. A second
+    ///     cancel changes nothing.
     /// </summary>
-    public void FailAllWith(TerminalException exception)
+    /// <param name="exception">What every wait fails with.</param>
+    /// <param name="arrivalOrder">The position of the cancel among the delivered results.</param>
+    public void FailAllWith(TerminalException exception, long arrivalOrder)
     {
+        if (_terminalFault is not null)
+            return;
+
+        _faultOrder = arrivalOrder;
         _terminalFault = exception;
 
         foreach (var pair in _slots)
         {
             if (pair.Value.Kind == CompletionSlot.SlotKind.Tcs)
-                _ = pair.Value.Tcs.TrySetException(exception);
+                FailWithFault(pair.Value.Tcs, exception);
         }
     }
 
@@ -312,6 +356,27 @@ internal sealed class CompletionManager<TKey> where TKey : notnull
 
         ids.Sort();
         return ids;
+    }
+
+    private void FailWithFault(CompletionSource tcs, TerminalException fault)
+    {
+        // A wait that already has its result keeps the position of that result.
+        if (tcs.Task.IsCompleted)
+            return;
+
+        tcs.ArrivalOrder = _faultOrder;
+        _ = tcs.TrySetException(fault);
+    }
+
+    /// <summary>A settled wait that keeps the position its early result or failure was delivered at.</summary>
+    private static CompletionSource Resolved(in CompletionSlot slot)
+    {
+        var tcs = new CompletionSource { ArrivalOrder = slot.ArrivalOrder };
+        if (slot.Kind == CompletionSlot.SlotKind.Result)
+            tcs.SetResult(slot.Result);
+        else
+            tcs.SetException(slot.Exception);
+        return tcs;
     }
 
     private static void FailWithSuspension(TaskCompletionSource<CompletionResult> tcs)

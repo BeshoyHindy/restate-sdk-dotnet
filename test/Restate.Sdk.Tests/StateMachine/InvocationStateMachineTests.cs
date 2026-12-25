@@ -1,10 +1,8 @@
 using System.IO.Pipelines;
-using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Google.Protobuf;
-using Restate.Sdk.Internal.Journal;
 using Restate.Sdk.Internal.Protocol;
 using Restate.Sdk.Internal.StateMachine;
 using Gen = Restate.Sdk.Internal.Protocol.Generated;
@@ -222,7 +220,6 @@ public class InvocationStateMachineTests : IDisposable
     {
         using var sm = CreateSm();
         await StartReplayedRunWithoutCompletionAsync(sm);
-        var replayedWait = ReplayedRunWait(sm);
 
         var attempts = 0;
         var alwaysFails = new Func<Task<int>>(() =>
@@ -236,7 +233,6 @@ public class InvocationStateMachineTests : IDisposable
 
         Assert.Equal(2, attempts);
         AssertFailureProposalForReplayedRun(await DrainOutboundAsync());
-        await AssertWaitFailedTerminallyAsync(replayedWait);
     }
 
     [Fact]
@@ -244,7 +240,6 @@ public class InvocationStateMachineTests : IDisposable
     {
         using var sm = CreateSm();
         await StartReplayedRunWithoutCompletionAsync(sm);
-        var replayedWait = ReplayedRunWait(sm);
 
         var attempts = 0;
         var alwaysFails = new Func<Task>(() =>
@@ -258,7 +253,6 @@ public class InvocationStateMachineTests : IDisposable
 
         Assert.Equal(2, attempts);
         AssertFailureProposalForReplayedRun(await DrainOutboundAsync());
-        await AssertWaitFailedTerminallyAsync(replayedWait);
     }
 
     [Fact]
@@ -368,13 +362,11 @@ public class InvocationStateMachineTests : IDisposable
     {
         using var sm = CreateSm();
         await StartReplayedRunWithoutCompletionAsync(sm);
-        var replayedWait = ReplayedRunWait(sm);
 
         await Assert.ThrowsAsync<TerminalException>(async () =>
             await sm.RunAsync<int>("effect", () => throw Declined, CancellationToken.None));
 
         AssertFailureProposalForReplayedRun(await DrainOutboundAsync());
-        await AssertWaitFailedTerminallyAsync(replayedWait);
     }
 
     [Fact]
@@ -382,13 +374,11 @@ public class InvocationStateMachineTests : IDisposable
     {
         using var sm = CreateSm();
         await StartReplayedRunWithoutCompletionAsync(sm);
-        var replayedWait = ReplayedRunWait(sm);
 
         await Assert.ThrowsAsync<TerminalException>(async () =>
             await sm.RunSync<int>("effect", () => throw Declined, CancellationToken.None));
 
         AssertFailureProposalForReplayedRun(await DrainOutboundAsync());
-        await AssertWaitFailedTerminallyAsync(replayedWait);
     }
 
     [Fact]
@@ -485,30 +475,6 @@ public class InvocationStateMachineTests : IDisposable
         var proposal = Gen.ProposeRunCompletionMessage.Parser.ParseFrom(frame.Payload);
         Assert.Equal(ReplayedRunCompletionId, proposal.ResultCompletionId);
         Assert.Equal(Gen.ProposeRunCompletionMessage.ResultOneofCase.Failure, proposal.ResultCase);
-    }
-
-    /// <summary>
-    ///     Asserts the replayed run's wait already carries the terminal failure. Checking
-    ///     completion first keeps an unresolved wait — the bug this guards — a failed assertion
-    ///     rather than a test that hangs.
-    /// </summary>
-    private static async Task AssertWaitFailedTerminallyAsync(Task<CompletionResult> wait)
-    {
-        Assert.True(wait.IsCompleted);
-        await Assert.ThrowsAsync<TerminalException>(async () => await wait);
-    }
-
-    /// <summary>
-    ///     The wait the state machine registered for the replayed run's completion id — the same
-    ///     source a combinator awaiting that run's future observes. It is held in a private field
-    ///     with no accessor, so the test reads it directly.
-    /// </summary>
-    private static Task<CompletionResult> ReplayedRunWait(InvocationStateMachine sm)
-    {
-        var field = typeof(InvocationStateMachine)
-            .GetField("_completions", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var completions = (CompletionManager<int>)field.GetValue(sm)!;
-        return completions.GetOrRegister((int)ReplayedRunCompletionId).Task;
     }
 
     /// <summary>
