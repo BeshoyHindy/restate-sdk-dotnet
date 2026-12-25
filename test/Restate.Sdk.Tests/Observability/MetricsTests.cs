@@ -127,4 +127,27 @@ public class MetricsTests
         Assert.Equal("cancelled", invocations.Tags["outcome"]);
         Assert.Equal("Noop", invocations.Tags["restate.handler"]);
     }
+
+    /// <summary>Without advice, a listener such as OpenTelemetry puts everything below 5 seconds in one bucket.</summary>
+    [Fact]
+    public async Task Duration_AdvisesBucketsFromMillisecondsToMinutes()
+    {
+        Histogram<double>? duration = null;
+        using var listener = new MeterListener
+        {
+            InstrumentPublished = (instrument, _) =>
+            {
+                if (instrument.Name == "restate.sdk.invocation.duration")
+                    duration = (Histogram<double>)instrument;
+            }
+        };
+        listener.Start();
+
+        await ObservabilityTestDriver.DriveAsync<ObsMetricsGreeterService>(
+            "Greet", "World", new InvocationHandler(), "obs-metrics-5");
+
+        Assert.Equal(
+            [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10, 30, 60, 120, 300],
+            duration?.Advice?.HistogramBucketBoundaries);
+    }
 }
