@@ -403,6 +403,26 @@ public class EndpointManifestTests
         Assert.Equal("SHARED", getStatusHandler.Type);
     }
 
+    /// <summary>The server rejects a deployment whose manifest carries the field anywhere else.</summary>
+    [Fact]
+    public void Manifest_Json_WorkflowRetention_IsOnTheRunHandlerOnly()
+    {
+        var registry = new ServiceRegistry();
+        registry.Register(ServiceDefinitionRegistry.TryGet(typeof(RetainedWorkflow))!);
+        registry.Freeze();
+
+        var json = JsonSerializer.Serialize(
+            EndpointManifest.FromRegistry(registry), DiscoveryJsonContext.Default.EndpointManifest);
+
+        using var doc = JsonDocument.Parse(json);
+        var service = doc.RootElement.GetProperty("services")[0];
+        var handlers = service.GetProperty("handlers").EnumerateArray()
+            .ToDictionary(h => h.GetProperty("name").GetString()!);
+        Assert.False(service.TryGetProperty("workflowCompletionRetention", out _));
+        Assert.Equal(604_800_000, handlers["Run"].GetProperty("workflowCompletionRetention").GetInt64());
+        Assert.False(handlers["GetStatus"].TryGetProperty("workflowCompletionRetention", out _));
+    }
+
     [Fact]
     public void NegotiateVersion_NoAcceptHeader_DefaultsToV1()
     {
