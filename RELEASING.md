@@ -41,7 +41,14 @@ Releases are automated with [release-please](https://github.com/googleapis/relea
    release PR is open therefore needs the PR body edited (any small change) and the
    latest Release Please workflow run re-run (`gh run rerun <id>`), after which the PR
    picks up the file changes.
-3. Merge the release PR. release-please creates the `vX.Y.Z` tag and the
+3. Start the checks of the release PR. GitHub does not start them for a branch that a
+   workflow pushed:
+
+   ```bash
+   gh pr close <number> && gh pr reopen <number>
+   ```
+
+4. When they pass, merge the release PR. release-please creates the `vX.Y.Z` tag and the
    GitHub Release, and the same workflow run then dispatches `publish.yml`
    on that tag.
 
@@ -67,42 +74,32 @@ Releases are automated with [release-please](https://github.com/googleapis/relea
 
 ### Manual fallback
 
-If release-please is unavailable:
+If release-please is unavailable, make the release PR by hand:
 
-1. Update the version in `Directory.Build.props` (keep the
-   `<!-- x-release-please-version -->` marker on the line):
-
-   ```xml
-   <Version>0.2.0</Version> <!-- x-release-please-version -->
-   ```
-
-2. Update `CHANGELOG.md`: move items from `[Unreleased]` to a new version
-   section. Update `.release-please-manifest.json` to the same version.
-
-3. Commit and push:
+1. Create a branch from `main`.
+2. Set the new version in `Directory.Build.props`, in the compatibility table of `README.md`
+   (both lines carry the `x-release-please-version` marker) and in `.release-please-manifest.json`.
+3. Add a section for the version at the top of `CHANGELOG.md`.
+4. Run `.github/scripts/roll-public-api.sh`.
+5. Open a PR with the title `chore(main): release X.Y.Z`, and merge it when its checks pass.
+6. Tag the merge commit. The tag starts `publish.yml`:
 
    ```bash
-   git commit -am "chore: release v0.2.0"
-   git push
-   ```
-
-4. Tag and push:
-
-   ```bash
-   git tag v0.2.0
-   git push origin v0.2.0
+   git fetch origin
+   git tag vX.Y.Z origin/main
+   git push origin vX.Y.Z
    ```
 
 ### What publish.yml does
 
-On a `v*` tag push, the `publish.yml` workflow will automatically:
+For a `v*` tag, the `publish.yml` workflow does the steps below. It can run again for the same tag.
    - Validate the tag version matches `Directory.Build.props`
    - Build, test, and pack
    - Verify the source generator is bundled in the package
    - Log in to NuGet.org, in a job of its own that runs no code of this repository
    - Push packages to NuGet.org (Restate.Sdk, Restate.Sdk.Testing,
      Restate.Sdk.Lambda, Restate.Sdk.Testing.Containers)
-   - Create a GitHub Release with artifacts
+   - Add the list of pull requests and the packages to the GitHub Release, or create it if there is none
 
 ## Published Packages
 
