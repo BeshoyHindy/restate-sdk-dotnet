@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
+using Microsoft.Extensions.DependencyInjection;
 using Restate.Sdk.Internal;
 
 namespace Restate.Sdk.Client;
@@ -122,6 +123,7 @@ public sealed class RestateClient : IDisposable
     /// </summary>
     /// <param name="httpClient">The HTTP client to use; its <see cref="HttpClient.BaseAddress" /> must point at the ingress.</param>
     /// <exception cref="ArgumentNullException"><paramref name="httpClient" /> is <see langword="null" />.</exception>
+    [ActivatorUtilitiesConstructor] // AddHttpClient<RestateClient>() cannot choose between two that take an HttpClient.
     public RestateClient(HttpClient httpClient)
     {
         ArgumentNullException.ThrowIfNull(httpClient);

@@ -160,6 +160,38 @@ ingress may still cut a long call; use `Send` there and read the result later wi
 An `HttpClient` that you pass to `new RestateClient(httpClient)` keeps its own `Timeout`, which is
 100 seconds by default. Set it to `Timeout.InfiniteTimeSpan` to wait longer.
 
+With dependency injection, register one client for the app:
+
+```csharp
+builder.Services.AddSingleton(_ => new RestateClient("http://localhost:8080"));
+```
+
+To add your own headers or message handlers, let `AddHttpClient` create it instead:
+
+```csharp
+builder.Services.AddHttpClient<RestateClient>(http =>
+{
+    http.BaseAddress = new Uri("http://localhost:8080");
+    http.Timeout = Timeout.InfiniteTimeSpan;
+});
+```
+
+A client made this way has no `RestateClientOptions`, even when you register them as a service: no
+admin address for `Cancel`, and the default JSON options. To pass options, create the client yourself:
+
+```csharp
+builder.Services
+    .AddHttpClient("restate", http =>
+    {
+        http.BaseAddress = new Uri("http://localhost:8080");
+        http.Timeout = Timeout.InfiniteTimeSpan;
+    })
+    .AddTypedClient(http => new RestateClient(http, new RestateClientOptions
+    {
+        AdminAddress = new Uri("http://localhost:9070")
+    }));
+```
+
 The client addresses the versioned ingress routes (`/restate/call/...`, `/restate/send/...`,
 `/restate/scope/{scope}/...`, `/restate/attach/{id}`, `/restate/output/{id}`), and escapes every
 service name, key, handler name, scope and invocation id it puts in a path, so a
