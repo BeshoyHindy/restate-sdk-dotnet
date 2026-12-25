@@ -48,6 +48,12 @@ Releases are automated with [release-please](https://github.com/googleapis/relea
    gh pr close <number> && gh pr reopen <number>
    ```
 
+   If GitHub says that the branch is out of date, update it. This starts the checks too:
+
+   ```bash
+   gh pr update-branch <number>
+   ```
+
 4. When they pass, merge the release PR. release-please creates the `vX.Y.Z` tag and the
    GitHub Release, and the same workflow run then dispatches `publish.yml`
    on that tag.
@@ -89,6 +95,28 @@ If release-please is unavailable, make the release PR by hand:
    git tag -m vX.Y.Z vX.Y.Z origin/main
    git push origin vX.Y.Z
    ```
+
+### Fix a released version
+
+Use this when `main` has changes that must not ship with the fix.
+
+1. Create a branch from the released tag, and copy the fix from `main`:
+
+   ```bash
+   git switch -c hotfix/X.Y.Z vX.Y.W
+   git cherry-pick <commit>
+   ```
+
+2. Do steps 2 to 4 of the manual fallback, and commit.
+3. Tag the commit. The tag starts `publish.yml`:
+
+   ```bash
+   git tag -m vX.Y.Z vX.Y.Z
+   git push origin vX.Y.Z
+   ```
+
+   Version 0.6.0 has an older `publish.yml` that cannot log in. For a fix of that version, use the workflow of `main` as shown above.
+4. Add the new section of `CHANGELOG.md` to `main` with a `docs:` PR.
 
 ### What publish.yml does
 
