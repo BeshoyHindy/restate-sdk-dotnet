@@ -552,7 +552,7 @@ public sealed class RestateClient : IDisposable
     public async Task Cancel(string invocationId, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(invocationId);
-        using var request = new HttpRequestMessage(HttpMethod.Patch, CancelUri(invocationId));
+        using var request = CreateRequest(HttpMethod.Patch, CancelUri(invocationId));
         using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
         await EnsureIngressSuccessAsync(response, ct).ConfigureAwait(false);
     }
@@ -808,13 +808,23 @@ public sealed class RestateClient : IDisposable
             ? $"{path}?delay={delay.Value.TotalMilliseconds.ToString("F0", CultureInfo.InvariantCulture)}ms"
             : path;
 
-        var httpRequest = new HttpRequestMessage(HttpMethod.Post, url);
+        var httpRequest = CreateRequest(HttpMethod.Post, new Uri(url, UriKind.Relative));
         if (idempotencyKey is not null)
             httpRequest.Headers.Add("idempotency-key", idempotencyKey);
         if (limitKey is not null)
             httpRequest.Headers.Add(LimitKeyHeader, limitKey);
 
         return httpRequest;
+    }
+
+    /// <summary>
+    ///     Builds a request with empty content. When a connection closes before the answer,
+    ///     <see cref="HttpClient" /> sends a request without content again, up to three times, and
+    ///     each one would start another invocation or cancel once more.
+    /// </summary>
+    private static HttpRequestMessage CreateRequest(HttpMethod method, Uri uri)
+    {
+        return new HttpRequestMessage(method, uri) { Content = new ByteArrayContent([]) };
     }
 
     private async Task<string> SendCoreAsync(HttpRequestMessage httpRequest, CancellationToken ct)

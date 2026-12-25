@@ -81,7 +81,8 @@ public class RestateClientTests
             "Status", ClientTestJsonContext.Default.GreetResponse);
 
         Assert.Equal("/restate/call/Signup/wf-1/Status", handler.LastRequest!.RequestUri!.AbsolutePath);
-        Assert.Null(handler.LastRequestBody);
+        Assert.Equal("", handler.LastRequestBody);
+        Assert.Null(handler.LastRequest.Content!.Headers.ContentType);
         Assert.Equal("empty", response.Message);
     }
 
