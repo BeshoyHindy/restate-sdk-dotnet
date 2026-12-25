@@ -5,7 +5,12 @@
 | `Restate.Sdk.Testing` | Your handler, with a mock context | Mistakes in the handler's own logic, in milliseconds |
 | `Restate.Sdk.Testing.Containers` | Your service and a real Restate server in Docker | Mistakes in names, JSON, state, retries and replay |
 
-Use mock contexts for the branches of each handler, and a few tests with a server for the rest. A mock context has no journal: it does not retry, replay or suspend, and it does not turn values into JSON.
+Use mock contexts for the branches of each handler, and a few tests with a server for the rest. A mock context has no journal: it does not retry, replay or suspend, and it does not turn values into JSON. So a mock differs from a server in these cases:
+
+- A sleep or a timer ends at once.
+- A call that you did not prepare returns the default value, such as null or 0.
+- With `MockContext`, `Race` returns its first argument, not the first one that ends.
+- State returns the object that you stored. A change to it shows without `Set`.
 
 ## With a mock context
 
@@ -55,6 +60,8 @@ public class WelcomeService
         return greeting;
     }
 }
+
+public record EmailRequest(string To, string Subject, string Body);
 ```
 
 There is one mock for each context.
@@ -118,9 +125,10 @@ public class Tally
 dotnet add package Restate.Sdk.Testing.Containers
 ```
 
-`RestateTestHarness.StartAsync` starts your services on a free port, starts Restate in Docker and registers the services. `Client` then calls them. The `builder` is the one of [`RestateHost`](hosting.md#restatehost): add all your services to it. A start takes seconds, so share one harness between the tests of a class. Any test framework works. With xUnit v3:
+`RestateTestHarness.StartAsync` starts your services on a free port, starts Restate in Docker and registers the services. `Client` then calls them. The `builder` is the one of [`RestateHost`](hosting.md#restatehost): add all your services to it. A start takes seconds, so share one harness between the tests of a class. Any test framework works. With xUnit v3, from the package `xunit.v3.mtp-off`, which runs with `dotnet test`:
 
 ```csharp
+using Restate.Sdk;
 using Restate.Sdk.Testing.Containers;
 using Xunit;
 
@@ -150,6 +158,13 @@ public sealed class GreeterTests(RestateFixture fixture) : IClassFixture<Restate
 
         Assert.Equal("Hello, World!", greeting);
     }
+}
+
+[Service]
+public class GreeterService
+{
+    [Handler]
+    public Task<string> Greet(Context ctx, string name) => Task.FromResult($"Hello, {name}!");
 }
 ```
 

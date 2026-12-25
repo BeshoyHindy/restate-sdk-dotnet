@@ -167,6 +167,9 @@ await review.RejectSignal(ctx, "approval", "not approved");
 
 A program outside Restate cannot answer a named signal with the client. Use an awakeable for that.
 
+> [!WARNING]
+> Use each signal name once in an invocation. If a named signal is sent twice, or if the handler waits for the same name again, for example in a loop, a later attempt can read another value. For a second signal take another name, such as `approval-2`.
+
 > [!IMPORTANT]
 > Send a signal only when the waiting invocation has started. Restate drops it if the invocation still waits for its delay or for its turn on a virtual object, and the handler then waits forever. From Restate 1.8.1 on, the operator can switch on `experimental-enable-preflight-signal-recording`, and Restate then keeps the signal until the invocation starts. All nodes need 1.8.1 or later first, and the cluster then cannot go back to an older version.
 

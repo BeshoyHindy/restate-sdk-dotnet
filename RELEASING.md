@@ -86,7 +86,7 @@ If release-please is unavailable, make the release PR by hand:
 
    ```bash
    git fetch origin
-   git tag vX.Y.Z origin/main
+   git tag -m vX.Y.Z vX.Y.Z origin/main
    git push origin vX.Y.Z
    ```
 
