@@ -17,6 +17,11 @@ namespace Restate.Sdk.Client;
 ///         and are not compatible with Native AOT or trimming. For AOT applications, use the overloads that
 ///         accept <see cref="JsonTypeInfo{T}" /> from a source-generated <c>JsonSerializerContext</c>.
 ///     </para>
+///     <para>
+///         A handler that returns nothing, or null, has an empty result. Calls, <c>Attach</c> and
+///         <c>GetOutput</c> return <see langword="null" /> for it. When the result type cannot be null,
+///         such as <c>int</c>, they throw a <see cref="JsonException" />.
+///     </para>
 /// </summary>
 public sealed class RestateClient : IDisposable
 {
@@ -460,7 +465,7 @@ public sealed class RestateClient : IDisposable
         using var response = await _http.GetAsync(AttachPath(invocationId), ct)
             .ConfigureAwait(false);
         await EnsureIngressSuccessAsync(response, ct).ConfigureAwait(false);
-        return (await response.Content.ReadFromJsonAsync<TResponse>(GetReflectionJsonOptions(), ct).ConfigureAwait(false))!;
+        return await ReadResultAsync<TResponse>(response, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -479,7 +484,7 @@ public sealed class RestateClient : IDisposable
         using var response = await _http.GetAsync(AttachPath(invocationId), ct)
             .ConfigureAwait(false);
         await EnsureIngressSuccessAsync(response, ct).ConfigureAwait(false);
-        return (await response.Content.ReadFromJsonAsync(responseTypeInfo, ct).ConfigureAwait(false))!;
+        return await ReadResultAsync(response, responseTypeInfo, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -495,7 +500,7 @@ public sealed class RestateClient : IDisposable
         using var response = await _http.GetAsync(OutputPath(invocationId), ct)
             .ConfigureAwait(false);
         await EnsureIngressSuccessAsync(response, ct).ConfigureAwait(false);
-        return (await response.Content.ReadFromJsonAsync<TResponse>(GetReflectionJsonOptions(), ct).ConfigureAwait(false))!;
+        return await ReadResultAsync<TResponse>(response, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -514,7 +519,7 @@ public sealed class RestateClient : IDisposable
         using var response = await _http.GetAsync(OutputPath(invocationId), ct)
             .ConfigureAwait(false);
         await EnsureIngressSuccessAsync(response, ct).ConfigureAwait(false);
-        return (await response.Content.ReadFromJsonAsync(responseTypeInfo, ct).ConfigureAwait(false))!;
+        return await ReadResultAsync(response, responseTypeInfo, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -615,6 +620,45 @@ public sealed class RestateClient : IDisposable
         await EnsureIngressSuccessAsync(response, ct).ConfigureAwait(false);
     }
 
+    /// <summary>Reads a handler's result; <see langword="null" /> when the handler returned nothing.</summary>
+    /// <exception cref="JsonException">
+    ///     The body is not JSON for <typeparamref name="T" />, or it is empty and
+    ///     <typeparamref name="T" /> cannot be null.
+    /// </exception>
+    [RequiresUnreferencedCode(ReflectionJsonMessage)]
+    [RequiresDynamicCode(ReflectionJsonMessage)]
+    private async Task<T> ReadResultAsync<T>(HttpResponseMessage response, CancellationToken ct)
+    {
+        return IsEmpty(response)
+            ? EmptyResult<T>()
+            : (await response.Content.ReadFromJsonAsync<T>(GetReflectionJsonOptions(), ct).ConfigureAwait(false))!;
+    }
+
+    /// <inheritdoc cref="ReadResultAsync{T}(HttpResponseMessage,CancellationToken)" />
+    private static async Task<T> ReadResultAsync<T>(HttpResponseMessage response, JsonTypeInfo<T> typeInfo,
+        CancellationToken ct)
+    {
+        return IsEmpty(response)
+            ? EmptyResult<T>()
+            : (await response.Content.ReadFromJsonAsync(typeInfo, ct).ConfigureAwait(false))!;
+    }
+
+    private static T EmptyResult<T>()
+    {
+        return default(T) is null
+            ? default!
+            : throw new JsonException($"The answer is empty, and {typeof(T).Name} cannot be null.");
+    }
+
+    /// <summary>
+    ///     Whether the body is empty. The <see cref="HttpClient" /> has buffered it by now, so its
+    ///     length is known even when the response does not state one.
+    /// </summary>
+    private static bool IsEmpty(HttpResponseMessage response)
+    {
+        return response.Content.Headers.ContentLength == 0;
+    }
+
     /// <summary>
     ///     The ingress route for completing a signal by id, which the server serves under
     ///     <c>/restate/awakeables</c> for both signal ids and legacy awakeable ids. The id is put in
@@ -672,7 +716,7 @@ public sealed class RestateClient : IDisposable
 
         using var response = await _http.SendAsync(httpRequest, ct).ConfigureAwait(false);
         await EnsureIngressSuccessAsync(response, ct).ConfigureAwait(false);
-        return (await response.Content.ReadFromJsonAsync<TResponse>(GetReflectionJsonOptions(), ct).ConfigureAwait(false))!;
+        return await ReadResultAsync<TResponse>(response, ct).ConfigureAwait(false);
     }
 
     internal async Task<TResponse> CallAsync<TRequest, TResponse>(string path, TRequest? request,
@@ -685,7 +729,7 @@ public sealed class RestateClient : IDisposable
 
         using var response = await _http.SendAsync(httpRequest, ct).ConfigureAwait(false);
         await EnsureIngressSuccessAsync(response, ct).ConfigureAwait(false);
-        return (await response.Content.ReadFromJsonAsync(responseTypeInfo, ct).ConfigureAwait(false))!;
+        return await ReadResultAsync(response, responseTypeInfo, ct).ConfigureAwait(false);
     }
 
     internal async Task<TResponse> CallAsync<TResponse>(string path, JsonTypeInfo<TResponse> responseTypeInfo,
@@ -694,7 +738,7 @@ public sealed class RestateClient : IDisposable
         using var httpRequest = CreateInvocationRequest(path, null, idempotencyKey, limitKey);
         using var response = await _http.SendAsync(httpRequest, ct).ConfigureAwait(false);
         await EnsureIngressSuccessAsync(response, ct).ConfigureAwait(false);
-        return (await response.Content.ReadFromJsonAsync(responseTypeInfo, ct).ConfigureAwait(false))!;
+        return await ReadResultAsync(response, responseTypeInfo, ct).ConfigureAwait(false);
     }
 
     [RequiresUnreferencedCode(ReflectionJsonMessage)]
