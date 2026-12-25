@@ -190,9 +190,13 @@ Restate.Sdk.IContext.ResolveSignal<T>(string! invocationId, string! name, T valu
 Restate.Sdk.IContext.Run(string! name, System.Func<Restate.Sdk.IRunContext!, System.Threading.Tasks.Task!>! action) -> System.Threading.Tasks.ValueTask
 Restate.Sdk.IContext.Run(string! name, System.Func<System.Threading.Tasks.Task!>! action) -> System.Threading.Tasks.ValueTask
 Restate.Sdk.IContext.Run(string! name, System.Func<System.Threading.Tasks.Task!>! action, Restate.Sdk.RetryPolicy! retryPolicy) -> System.Threading.Tasks.ValueTask
+Restate.Sdk.IContext.Run(string! name, System.Func<System.Threading.Tasks.ValueTask>! action) -> System.Threading.Tasks.ValueTask
+Restate.Sdk.IContext.Run(string! name, System.Func<System.Threading.Tasks.ValueTask>! action, Restate.Sdk.RetryPolicy! retryPolicy) -> System.Threading.Tasks.ValueTask
 Restate.Sdk.IContext.Run<T>(string! name, System.Func<Restate.Sdk.IRunContext!, System.Threading.Tasks.Task<T>!>! action) -> System.Threading.Tasks.ValueTask<T>
 Restate.Sdk.IContext.Run<T>(string! name, System.Func<System.Threading.Tasks.Task<T>!>! action) -> System.Threading.Tasks.ValueTask<T>
 Restate.Sdk.IContext.Run<T>(string! name, System.Func<System.Threading.Tasks.Task<T>!>! action, Restate.Sdk.RetryPolicy! retryPolicy) -> System.Threading.Tasks.ValueTask<T>
+Restate.Sdk.IContext.Run<T>(string! name, System.Func<System.Threading.Tasks.ValueTask<T>>! action) -> System.Threading.Tasks.ValueTask<T>
+Restate.Sdk.IContext.Run<T>(string! name, System.Func<System.Threading.Tasks.ValueTask<T>>! action, Restate.Sdk.RetryPolicy! retryPolicy) -> System.Threading.Tasks.ValueTask<T>
 Restate.Sdk.IContext.Run<T>(string! name, System.Func<T>! action) -> System.Threading.Tasks.ValueTask<T>
 Restate.Sdk.IContext.Run<T>(string! name, System.Func<T>! action, Restate.Sdk.RetryPolicy! retryPolicy) -> System.Threading.Tasks.ValueTask<T>
 Restate.Sdk.IContext.RunAsync<T>(string! name, System.Func<System.Threading.Tasks.Task<T>!>! action) -> Restate.Sdk.IDurableFuture<T>!
@@ -507,6 +511,10 @@ virtual Restate.Sdk.Context.AllSettled<T>(params System.ReadOnlySpan<Restate.Sdk
 virtual Restate.Sdk.Context.Any<T>(params System.ReadOnlySpan<Restate.Sdk.IDurableFuture<T>!> futures) -> System.Threading.Tasks.ValueTask<T>
 virtual Restate.Sdk.Context.Logger.get -> Microsoft.Extensions.Logging.ILogger!
 virtual Restate.Sdk.Context.Race<T>(params System.ReadOnlySpan<Restate.Sdk.IDurableFuture<T>!> futures) -> System.Threading.Tasks.ValueTask<T>
+virtual Restate.Sdk.Context.Run(string! name, System.Func<System.Threading.Tasks.ValueTask>! action) -> System.Threading.Tasks.ValueTask
+virtual Restate.Sdk.Context.Run(string! name, System.Func<System.Threading.Tasks.ValueTask>! action, Restate.Sdk.RetryPolicy! retryPolicy) -> System.Threading.Tasks.ValueTask
+virtual Restate.Sdk.Context.Run<T>(string! name, System.Func<System.Threading.Tasks.ValueTask<T>>! action) -> System.Threading.Tasks.ValueTask<T>
+virtual Restate.Sdk.Context.Run<T>(string! name, System.Func<System.Threading.Tasks.ValueTask<T>>! action, Restate.Sdk.RetryPolicy! retryPolicy) -> System.Threading.Tasks.ValueTask<T>
 virtual Restate.Sdk.Context.WaitAll(params Restate.Sdk.IDurableFuture![]! futures) -> System.Collections.Generic.IAsyncEnumerable<(Restate.Sdk.IDurableFuture! future, System.Exception? error)>!
 virtual Restate.Sdk.Endpoint.HandlerInvoker.Invoke(object! instance, Restate.Sdk.Context! context, object? input, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<object?>!
 virtual Restate.Sdk.ObjectContext.Clear(string! key, string? entryName) -> void
