@@ -56,7 +56,6 @@ internal static class SerializationContextEmitter
         sb.AppendLine("        var options = new JsonSerializerOptions");
         sb.AppendLine("        {");
         sb.AppendLine("            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,");
-        sb.AppendLine("            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,");
         sb.AppendLine("        };");
         sb.AppendLine("        if (JsonSerializer.IsReflectionEnabledByDefault)");
         sb.AppendLine("            options.TypeInfoResolver = new DefaultJsonTypeInfoResolver();");
