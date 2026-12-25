@@ -74,13 +74,15 @@ public sealed class RestateTestHarness : IAsyncDisposable
 
     /// <summary>
     ///     Stops the SDK endpoint first, then the Restate container, and disposes the ingress client.
+    ///     Invocations that are still open are cut off.
     /// </summary>
     public async ValueTask DisposeAsync()
     {
         try
         {
             Client.Dispose();
-            await _app.StopAsync().ConfigureAwait(false);
+            // Already cancelled: nobody needs the open invocations any more, so do not wait for them.
+            await _app.StopAsync(new CancellationToken(canceled: true)).ConfigureAwait(false);
             await _app.DisposeAsync().ConfigureAwait(false);
         }
         finally
