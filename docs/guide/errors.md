@@ -1,0 +1,128 @@
+# Errors
+
+Restate retries every invocation until it succeeds or fails for good. Your exception decides which.
+
+| The handler throws | What happens |
+|---|---|
+| `TerminalException` | The invocation fails for good, and the caller gets the error |
+| Any other exception | The attempt ends, and Restate starts another one after a pause |
+
+## Fail for good
+
+Throw a `TerminalException` when another attempt cannot help: bad input, or a rule of your business. The code is an HTTP status, 500 if you leave it out.
+
+```csharp
+using Restate.Sdk;
+
+[Service]
+public class OrderService
+{
+    [Handler]
+    public async Task<string> Place(Context ctx, int quantity)
+    {
+        if (quantity <= 0)
+            throw new TerminalException("The quantity must be positive.", 400);
+
+        return await ctx.Run("place order", () => $"{quantity} ordered");
+    }
+}
+```
+
+A handler that calls this one gets the same `TerminalException`. A program that calls it with the client gets a [`RestateIngressException`](client.md#errors).
+
+When you catch errors in a handler, catch `TerminalException` only. Let the others pass, so that Restate can retry.
+
+## Limit the retries of a step
+
+Without a policy, a step that throws ends the attempt, and Restate retries the handler. With a `RetryPolicy`, the SDK repeats the step inside the attempt. When the policy is used up, `Run` throws a `TerminalException` with code 500, and later attempts get the same error from the journal.
+
+```csharp fragment
+var http = new HttpClient();
+
+var page = await ctx.Run("load page", () => http.GetStringAsync("https://example.com"),
+    new RetryPolicy
+    {
+        InitialDelay = TimeSpan.FromSeconds(1),
+        ExponentiationFactor = 2,
+        MaxDelay = TimeSpan.FromSeconds(30),
+        MaxAttempts = 5,
+        MaxDuration = TimeSpan.FromMinutes(5),
+    });
+```
+
+`MaxAttempts` counts the first try. Without `MaxAttempts` and `MaxDuration` the step is repeated for ever. `RetryPolicy.FixedAttempts(5)` sets the number only, and `RetryPolicy.None` allows one try.
+
+A step that throws a `TerminalException` is never repeated.
+
+## Undo steps
+
+When a later step fails for good, undo the earlier ones. This pattern is also called compensation, or a saga.
+
+```csharp
+using Restate.Sdk;
+
+[Service]
+public class TripService(IBookingApi api)
+{
+    [Handler]
+    public async Task Book(Context ctx, string trip)
+    {
+        var undo = new Stack<Func<ValueTask>>();
+        try
+        {
+            var flight = ctx.Random.NextGuid();
+            undo.Push(() => ctx.Run("cancel flight", () => api.CancelFlight(flight)));
+            await ctx.Run("book flight", () => api.BookFlight(flight, trip));
+
+            var hotel = ctx.Random.NextGuid();
+            undo.Push(() => ctx.Run("cancel hotel", () => api.CancelHotel(hotel)));
+            await ctx.Run("book hotel", () => api.BookHotel(hotel, trip), RetryPolicy.FixedAttempts(3));
+        }
+        catch (TerminalException)
+        {
+            while (undo.TryPop(out var step))
+                await step();
+
+            throw;
+        }
+    }
+}
+
+public interface IBookingApi
+{
+    Task BookFlight(Guid key, string trip);
+    Task CancelFlight(Guid key);
+    Task BookHotel(Guid key, string trip);
+    Task CancelHotel(Guid key);
+}
+```
+
+- **Make the key before the step.** A step can run twice, and the booking system then sees the same key and books once.
+- **Add the undo step before the step.** A booking can succeed although its answer was lost. So cancelling a key that was never booked must do nothing.
+- **Throw again** at the end, so that the caller hears of the failure.
+
+## Cancel
+
+You can cancel an invocation in the Restate UI, from another handler with `ctx.CancelInvocation(id)`, or with the [client](client.md#cancel). The next wait in the handler then throws a `TerminalException` with code 409, so the `catch` block above undoes the steps. Every later wait throws the same error, but `Run` still works. A result that arrived before the cancellation still counts. A call, a sleep or a signal that ends after it throws the 409 on every attempt.
+
+A step that is running is not interrupted: the handler learns of the cancellation when the step is done and it waits again.
+
+## Cleanup code
+
+When Restate [suspends](durable-building-blocks.md#wait) an invocation, the wait throws, and the `catch` and `finally` blocks of your handler run although the work is not done. They cannot change the invocation: every operation of the context throws, `Run` does not call your code, and Restate ignores what the handler returns or throws. The blocks take effect in the attempt in which the work really ends.
+
+```csharp fragment
+await ctx.Run("take lock", () => Console.Out.WriteLineAsync("locked"));
+try
+{
+    await ctx.Sleep(TimeSpan.FromHours(1));
+    await ctx.Run("work", () => Console.Out.WriteLineAsync("done"));
+}
+finally
+{
+    // Runs once, after the work.
+    await ctx.Run("release lock", () => Console.Out.WriteLineAsync("released"));
+}
+```
+
+Code in these blocks that is not in `Run` executes each time. So put everything that changes the outside world into `Run` there too, and catch `TerminalException`, not `Exception`.

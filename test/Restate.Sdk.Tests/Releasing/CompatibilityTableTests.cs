@@ -47,7 +47,7 @@ public sealed class CompatibilityTableTests
 
     /// <summary>
     ///     Only the first semver on the marked line is replaced, so the SDK version has to come
-    ///     before the <c>1.7.0+</c> in the server column — otherwise a release would bump the
+    ///     before the server column — otherwise a release that finds a semver there would bump the
     ///     minimum server version instead of the row.
     /// </summary>
     [Fact]

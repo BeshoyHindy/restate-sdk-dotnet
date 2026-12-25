@@ -17,10 +17,8 @@ Releases are automated with [release-please](https://github.com/googleapis/relea
 2. The `release-please.yml` workflow maintains a release PR that:
    - bumps `<Version>` in `Directory.Build.props` (the line is marked with
      `x-release-please-version`)
-   - rewrites the version in the last row of the compatibility table in `README.md`,
-     which carries the same marker, so the table names the version being shipped. The
-     updater rewrites that one row in place and cannot add a row, so after a cut the
-     superseded version's row is added above the marked row by hand
+   - rewrites the version in the one row of the compatibility table in `README.md`,
+     which carries the same marker, so the table names the version being shipped
    - adds the pending changes to `CHANGELOG.md`
    - updates `.release-please-manifest.json`
    - moves every `PublicAPI.Unshipped.txt` entry into the `PublicAPI.Shipped.txt`

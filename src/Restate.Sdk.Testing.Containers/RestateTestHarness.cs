@@ -17,43 +17,9 @@ namespace Restate.Sdk.Testing.Containers;
 ///     invoke handlers end-to-end against a real Restate server.
 /// </summary>
 /// <remarks>
-///     This package intentionally does not reference a test framework. With xUnit, wrap the
-///     harness in an <c>IAsyncLifetime</c> class fixture so one container serves all tests
-///     in a class:
-///     <code>
-///     public sealed class HarnessFixture : IAsyncLifetime
-///     {
-///         public RestateTestHarness Harness { get; private set; } = null!;
-///
-///         public async Task InitializeAsync()
-///         {
-///             Harness = await RestateTestHarness.StartAsync(b => b.AddService&lt;GreeterService&gt;());
-///         }
-///
-///         public async Task DisposeAsync()
-///         {
-///             await Harness.DisposeAsync();
-///         }
-///     }
-///
-///     public sealed class GreeterTests : IClassFixture&lt;HarnessFixture&gt;
-///     {
-///         private readonly HarnessFixture _fixture;
-///
-///         public GreeterTests(HarnessFixture fixture)
-///         {
-///             _fixture = fixture;
-///         }
-///
-///         [Fact]
-///         public async Task Greet_round_trips()
-///         {
-///             var reply = await _fixture.Harness.Client
-///                 .Service("GreeterService")
-///                 .Call&lt;string&gt;("Greet", "World");
-///         }
-///     }
-///     </code>
+///     This package does not reference a test framework. The
+///     <see href="https://beshoyhindy.github.io/restate-sdk-dotnet/guide/testing.html#with-a-real-server">testing guide</see>
+///     shows an xUnit fixture that shares one harness between the tests of a class.
 /// </remarks>
 public sealed class RestateTestHarness : IAsyncDisposable
 {

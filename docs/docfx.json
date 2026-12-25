@@ -22,8 +22,7 @@
   "build": {
     "content": [
       {
-        "files": ["**/*.{md,yml}"],
-        "exclude": ["_site/**"]
+        "files": ["index.md", "toc.yml", "guide/**", "api/**"]
       }
     ],
     "output": "_site",

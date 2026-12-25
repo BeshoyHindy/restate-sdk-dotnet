@@ -1,43 +1,70 @@
 # Native AOT
 
-For ahead-of-time compiled deployments with minimal startup time and memory footprint, use
-`BuildAot` with the source-generated registration:
+A native program starts fast and needs no .NET runtime. It also has no reflection, so the source generators have to write the code for your services and for their JSON.
 
-```csharp
-using System.Text.Json.Serialization;
-using Restate.Sdk.Generated;
-using Restate.Sdk.Hosting;
+1. Switch it on in the project file.
 
-await RestateHost.CreateBuilder()
-    .BuildAot(services => services.AddRestateGenerated(AppJsonContext.Default))
-    .RunAsync();
+   ```xml
+   <PropertyGroup>
+     <PublishAot>true</PublishAot>
+   </PropertyGroup>
+   ```
 
-[JsonSerializable(typeof(GreetRequest))]
-[JsonSerializable(typeof(GreetResponse))]
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
-internal partial class AppJsonContext : JsonSerializerContext;
-```
+2. List your types in a `JsonSerializerContext`, and build the host with `BuildAot`.
 
-List every type of your own that a handler takes or returns, or that goes through `Run`, `Get`,
-`Set`, `Call` or `Send`. The publish does not report a type that is missing: the invocation fails
-when it first uses the type, with an error that names it, and is retried. The SDK brings the
-metadata for `string`, `string[]`, `byte[]`, `JsonElement`, the numeric types `byte`, `short`,
-`int`, `long`, `float`, `double` and `decimal`, and `bool`, `Guid`, `DateTime`, `DateTimeOffset`,
-`DateOnly`, `TimeOnly` and `TimeSpan`.
+   ```csharp
+   using System.Text.Json;
+   using System.Text.Json.Serialization;
+   using Restate.Sdk;
+   using Restate.Sdk.Generated;
+   using Restate.Sdk.Hosting;
 
-Publish as a self-contained NativeAOT binary:
+   await RestateHost.CreateBuilder()
+       .BuildAot(services => services.AddRestateGenerated(AppJsonContext.Default))
+       .RunAsync();
 
-```bash
-dotnet publish -c Release -r linux-x64
-```
+   [Service]
+   public class Greeter
+   {
+       [Handler]
+       public async Task<GreetReply> Greet(Context ctx, GreetRequest request)
+       {
+           var text = await ctx.Run("create greeting", () => $"Hello, {request.Name}!");
+           return new GreetReply(text);
+       }
+   }
 
-The source generator emits `AddRestateGenerated()`, which registers every service of the project
-without reflection. See the
-[NativeAotGreeter](https://github.com/BeshoyHindy/restate-sdk-dotnet/tree/main/samples/NativeAotGreeter)
-sample for a complete working example.
+   public record GreetRequest(string Name);
 
-Do not set `DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull` in your
-`JsonSerializerContext`. With it, a property set to null is left out and reads back with its
-initial value.
+   public record GreetReply(string Text);
 
-> **Tip**: Set `<PublishAot>true</PublishAot>` in your `.csproj` to enable AOT compilation.
+   [JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
+   [JsonSerializable(typeof(GreetRequest))]
+   [JsonSerializable(typeof(GreetReply))]
+   internal partial class AppJsonContext : JsonSerializerContext;
+   ```
+
+3. Publish.
+
+   ```bash
+   dotnet publish -c Release
+   ```
+
+`AddRestateGenerated` registers every public service in the project. `BuildAot` ignores services that you add with `AddService`.
+
+The [NativeAotGreeter sample](https://github.com/BeshoyHindy/restate-sdk-dotnet/tree/main/samples/NativeAotGreeter) is a complete project.
+
+## Which types to list
+
+List every type that becomes JSON: the input and output of each handler, the requests and results of the handlers you call, the result of each `Run`, the values in the state, and the values of awakeables, signals and promises.
+
+You can leave out the types that the SDK lists itself:
+
+- `string`, `bool`, `Guid`, `byte`, `short`, `int`, `long`, `float`, `double` and `decimal`
+- `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly` and `TimeSpan`
+- the nullable forms of these, such as `int?`
+- `string[]`, `byte[]` and `JsonElement`
+
+The build does not report a missing type. The attempt that uses it fails, and Restate retries it. The log names the type: `JsonTypeInfo metadata for type 'GreetReply' was not provided`.
+
+Do not set `DefaultIgnoreCondition` to `JsonIgnoreCondition.WhenWritingNull` on your `JsonSerializerContext`. A property that is null would then be left out of the JSON, and get its initial value when it is read.

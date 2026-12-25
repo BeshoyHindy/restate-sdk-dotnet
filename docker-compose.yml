@@ -5,6 +5,9 @@ services:
     # and RestateImagePinTests all derive the pin from this line.
     image: docker.restate.dev/restatedev/restate:1.8
     container_name: restate-server
+    # Gives the host its name on Linux too, so a service there can be registered as host.docker.internal.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "8080:8080"
       - "9070:9070"

@@ -88,8 +88,8 @@ Three instruments are recorded once per invocation attempt — never per journal
 deliberately has no `outcome` tag: replay depth describes where an attempt started, not how it
 finished, and tagging it by outcome would make the histogram hard to aggregate.
 
-`restate.sdk.invocation.duration` advises buckets from 5 milliseconds to 5 minutes. The
-OpenTelemetry SDK uses them from version 1.10 on; to choose your own, add a view.
+The duration histogram has buckets from 5 milliseconds to 5 minutes. The OpenTelemetry SDK uses them
+from version 1.10 on. To choose other buckets, add a view.
 
 `outcome` is one of:
 
@@ -110,10 +110,11 @@ on `outcome` of `error` rather than "anything that is not `success`".
 Every invocation attempt opens one span on the `Restate.Sdk` source, named `{Service}/{Handler}`
 with `ActivityKind.Server`. Its parent is the first of these that exists:
 
-1. The server's span for this attempt. The server sends it in the `traceparent` header of the
-   request, or of the Lambda event, when its own tracing is on. If you also record the spans of
-   ASP.NET Core, its request span sits in between.
-2. The original caller's span, from the `traceparent` header the caller sent to the ingress.
+1. The span that Restate opened for this attempt. Restate sends it in the `traceparent` header of
+   its request, or of the Lambda event, when its own tracing is on. If you also record the spans of
+   ASP.NET Core, its request span sits between the two.
+2. The span of the program that started the invocation, from the `traceparent` header it sent to
+   Restate.
 3. The current activity.
 
 | Tag | Set |
@@ -189,10 +190,9 @@ chatter down without silencing your handlers:
 }
 ```
 
-`RestateHost` sets the category `Microsoft.AspNetCore` to `Warning`, because ASP.NET Core logs several
-lines for every request. To see them, set `"Microsoft.AspNetCore": "Information"` in the same place.
-With `AddRestate` and `MapRestate` your app's own settings apply.
+ASP.NET Core also logs several lines for each request. `RestateHost` hides them: it sets the category
+`Microsoft.AspNetCore` to `Warning`. To see them, set `"Microsoft.AspNetCore": "Information"` in the
+same place. With `AddRestate` and `MapRestate`, the settings of your app apply.
 
-`ctx.Logger` needs an `ILoggerFactory`. Under ASP.NET Core one is always in the container; on
-Lambda, a handler that never calls `UseLoggerFactory` gets a no-op logger and the replay-aware
-wrapper is skipped altogether.
+`ctx.Logger` needs an `ILoggerFactory`. Under ASP.NET Core one is always in the container. On
+Lambda you have to supply it, or nothing is logged: see [AWS Lambda](lambda.md#logs).

@@ -26,8 +26,6 @@
 
     <ItemGroup>
         <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all"/>
-        <AdditionalFiles Include="PublicAPI.Shipped.txt"/>
-        <AdditionalFiles Include="PublicAPI.Unshipped.txt"/>
     </ItemGroup>
 
 </Project>

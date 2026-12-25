@@ -16,12 +16,13 @@ dotnet build
 ## Running Tests
 
 ```bash
-# All tests
+# All tests (the container tests need Docker)
 dotnet test
 
 # Specific test project
 dotnet test test/Restate.Sdk.Tests
 dotnet test test/Restate.Sdk.Generators.Tests
+dotnet test test/Restate.Sdk.Docs.Tests
 
 # Specific test
 dotnet test --filter "FullyQualifiedName~ProtocolIntegrationTests"
@@ -48,13 +49,54 @@ src/
 ├── Restate.Sdk/              Core SDK (context hierarchy, protocol, hosting)
 ├── Restate.Sdk.Generators/   Roslyn source generator (netstandard2.0)
 ├── Restate.Sdk.Testing/      Mock contexts for unit testing
+├── Restate.Sdk.Testing.Containers/  Restate server in Docker for integration tests
 └── Restate.Sdk.Lambda/       AWS Lambda adapter
 test/
 ├── Restate.Sdk.Tests/        Core SDK tests
 ├── Restate.Sdk.Generators.Tests/  Generator tests
+├── Restate.Sdk.Docs.Tests/   Compiles the C# blocks of the README and the guide
 └── Restate.Sdk.Benchmarks/   BenchmarkDotNet microbenchmarks
 test-services/                 Services for the Restate conformance suite
 samples/                       Working sample applications
+```
+
+## Documentation
+
+`README.md` takes a new user to a first call, and `docs/guide` answers one question per page.
+A pull request that changes the public API also updates the guide.
+
+The tests in `test/Restate.Sdk.Docs.Tests` read every fenced block, so each one needs one of
+these marks:
+
+| Mark | Use it for |
+|---|---|
+| `csharp` | a complete file, which must compile without warnings |
+| `csharp fragment` | a part of a file. It compiles against the types in `Cast.cs`; add a type there if your block needs one |
+| `bash` | commands that end. Each line is one command |
+| `bash background` | a command that keeps running, such as `dotnet run` |
+| `text` | output, or text that is not checked |
+| `json`, `xml`, `yaml` | a file |
+
+Commands in the README and the guide must also work in PowerShell. Write each on one line,
+without a trailing `\`, and do not write `'\''`.
+
+Use these words the same way everywhere:
+
+| Word | Meaning |
+|---|---|
+| invocation | one run of a handler that Restate manages. Use "call" only as a verb |
+| attempt | one execution of the handler's code. An invocation can take several |
+| step | the work inside `Run` |
+| undo step | a step that reverses an earlier one |
+| register | tell Restate the address of a service |
+| Restate | the server |
+| service | the program that the reader writes |
+
+Build the site to check the links. The pages go to `docs/_site`.
+
+```bash
+dotnet tool restore
+dotnet docfx docs/docfx.json --warningsAsErrors
 ```
 
 ## Branching and Releases

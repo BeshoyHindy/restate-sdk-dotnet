@@ -1,33 +1,45 @@
-# Service Types
+# Service types
 
-Restate supports three service types, each with different consistency and state guarantees.
+| Type | State | How many handlers run at once | Use it for |
+|---|---|---|---|
+| Service | None | Any number | Work that stands alone: send an email, book a trip |
+| Virtual object | Kept per key | One `[Handler]` per key, any number of `[SharedHandler]` | A thing with an identity: a cart, an account, a counter |
+| Workflow | Kept per key | `Run` once per key, any number of `[SharedHandler]` | A process with a beginning and an end: a signup, an order |
 
-## Stateless Service
+A handler is a public method with `[Handler]` or `[SharedHandler]`. It takes the context of its type, and at most one input. Restate knows a service by its class name and a handler by its method name. Set `Name` on the attribute to use another name.
 
-No state. Multiple invocations run concurrently.
+## Service
 
 ```csharp
+using Restate.Sdk;
+
 [Service]
-public class EmailService
+public class EmailService(IEmailSender sender)
 {
     [Handler]
-    public async Task<bool> SendEmail(Context ctx, EmailRequest request)
+    public async Task SendEmail(Context ctx, EmailRequest request)
     {
-        return await ctx.Run("send-email", async () =>
-        {
-            await emailClient.SendAsync(request.To, request.Subject, request.Body);
-            return true;
-        });
+        await ctx.Run("send email", () => sender.SendAsync(request.To, request.Subject, request.Body));
     }
+}
+
+public record EmailRequest(string To, string Subject, string Body);
+
+public interface IEmailSender
+{
+    Task SendAsync(string to, string subject, string body);
 }
 ```
 
-## Virtual Object
+A class with constructor parameters needs a host that can supply them: see [Hosting](hosting.md).
 
-Keyed entities with exclusive state access. Only one `[Handler]` runs at a time per key.
-`[SharedHandler]` methods can run concurrently with read-only state access.
+## Virtual object
+
+Each key has its own state. For one key, Restate runs one `[Handler]` at a time and lets the others wait, so you need no lock. A `[SharedHandler]` can run beside it and can only read the state.
 
 ```csharp
+using Restate.Sdk;
+
 [VirtualObject]
 public class Counter
 {
@@ -36,15 +48,10 @@ public class Counter
     [Handler]
     public async Task<int> Add(ObjectContext ctx, int delta)
     {
-        var current = await ctx.Get(Count);
-        var next = current + delta;
+        var next = await ctx.Get(Count) + delta;
         ctx.Set(Count, next);
         return next;
     }
-
-    [SharedHandler]
-    public async Task<int> Get(SharedObjectContext ctx)
-        => await ctx.Get(Count);
 
     [Handler]
     public Task Reset(ObjectContext ctx)
@@ -52,16 +59,24 @@ public class Counter
         ctx.ClearAll();
         return Task.CompletedTask;
     }
+
+    [SharedHandler]
+    public async Task<int> Get(SharedObjectContext ctx)
+    {
+        return await ctx.Get(Count);
+    }
 }
 ```
 
+`ctx.Key` is the key of the invocation.
+
 ## Workflow
 
-Long-running durable workflows with state and awakeables for external signaling. The `Run` handler
-executes exactly once per workflow ID. Workflow promises (`ctx.Promise<T>()`) are also available
-for signaling between handlers.
+`Run` executes once per key. The other handlers read the state or resolve a promise that `Run` waits for.
 
 ```csharp
+using Restate.Sdk;
+
 [Workflow]
 public class SignupWorkflow
 {
@@ -70,47 +85,46 @@ public class SignupWorkflow
     [Handler]
     public async Task<bool> Run(WorkflowContext ctx, SignupRequest request)
     {
-        ctx.Set(Status, "creating-account");
-
-        var accountId = await ctx.Run("create-account",
-            () => AccountService.Create(request.Email, request.Name));
-
         ctx.Set(Status, "awaiting-verification");
 
-        // Awakeable: a durable promise resolved by an external system.
-        // Pass awakeable.Id to the external system; await awakeable.Value to block.
-        var awakeable = ctx.Awakeable<string>();
+        var key = ctx.Key;
+        await ctx.Run("send link", () => Console.Out.WriteLineAsync($"To {request.Email}: confirm signup {key}"));
 
-        await ctx.Run("send-verification-email",
-            () =>
-            {
-                EmailService.SendVerification(request.Email, awakeable.Id);
-                return Task.CompletedTask;
-            });
-
-        // Workflow suspends here until the external system resolves the awakeable
-        await awakeable.Value;
+        // The handler can wait for days. Restate runs it again when the promise is resolved.
+        await ctx.Promise<bool>("verified");
 
         ctx.Set(Status, "completed");
         return true;
     }
 
     [SharedHandler]
+    public Task Verify(SharedWorkflowContext ctx)
+    {
+        ctx.ResolvePromise("verified", true);
+        return Task.CompletedTask;
+    }
+
+    [SharedHandler]
     public async Task<string> GetStatus(SharedWorkflowContext ctx)
-        => await ctx.Get(Status) ?? "unknown";
+    {
+        return await ctx.Get(Status) ?? "unknown";
+    }
 }
+
+public record SignupRequest(string Email, string Name);
 ```
 
-## Context Interfaces
+## Options of a handler
 
-Context interfaces (`IContext`, `IObjectContext`, etc.) are available for utility methods,
-type constraints, and generic programming:
+`[Handler]` and `[SharedHandler]` take these options. A duration is a `TimeSpan` in text form: `"00:05:00"` is five minutes, `"7.00:00:00"` is seven days.
 
-```csharp
-// Utility method accepting any context type
-public static async Task<string> FormatTimestamp(IContext ctx)
-{
-    var now = await ctx.Now();
-    return now.ToString("O");
-}
-```
+| Option | Meaning |
+|---|---|
+| `Name` | The handler name that callers use |
+| `InactivityTimeout` | How long a handler can be silent before Restate asks it to suspend |
+| `AbortTimeout` | How long Restate then waits before it closes the connection |
+| `IdempotencyRetention` | How long the answer to an idempotency key is kept |
+| `JournalRetention` | How long the steps of a finished invocation are kept |
+| `IngressPrivate` | `true`: only other handlers can call it |
+
+A workflow has one more: `[Workflow(WorkflowRetention = "7.00:00:00")]`. It says how long Restate keeps the state, the promises and the result after `Run` has ended. The default is one day.
