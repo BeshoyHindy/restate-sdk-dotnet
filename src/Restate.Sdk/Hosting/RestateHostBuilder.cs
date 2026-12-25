@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.Extensions.Configuration.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Restate.Sdk.Internal.Identity;
 
@@ -112,6 +113,7 @@ public sealed class RestateHostBuilder
     {
         var builder = WebApplication.CreateBuilder();
 
+        SilenceRequestLog(builder);
         ConfigureKestrel(builder);
 
         var types = _serviceTypes;
@@ -145,6 +147,7 @@ public sealed class RestateHostBuilder
     {
         var builder = WebApplication.CreateSlimBuilder();
 
+        SilenceRequestLog(builder);
         ConfigureKestrel(builder);
 
         configureServices(builder.Services);
@@ -160,6 +163,18 @@ public sealed class RestateHostBuilder
         app.MapRestate();
 
         return app;
+    }
+
+    /// <summary>
+    ///     Turns off the lines ASP.NET Core logs for every request. The setting is the first source, so
+    ///     any other one, such as appsettings.json, overrides it. A filter set in code would win instead.
+    /// </summary>
+    private static void SilenceRequestLog(WebApplicationBuilder builder)
+    {
+        builder.Configuration.Sources.Insert(0, new MemoryConfigurationSource
+        {
+            InitialData = [new("Logging:LogLevel:Microsoft.AspNetCore", "Warning")]
+        });
     }
 
     private void ConfigureKestrel(WebApplicationBuilder builder)
