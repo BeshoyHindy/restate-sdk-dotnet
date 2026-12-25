@@ -117,7 +117,7 @@ On a `v*` tag push, the `publish.yml` workflow will automatically:
 
 Reserve package names on NuGet.org to prevent squatting:
 
-1. Go to https://www.nuget.org/account/manage
+1. Go to https://www.nuget.org/account/Packages
 2. Search for your packages and ensure you own the IDs
 3. Consider enabling package ID prefix reservation if available
 
@@ -125,5 +125,5 @@ Reserve package names on NuGet.org to prevent squatting:
 
 This project follows [Semantic Versioning](https://semver.org/):
 
-- **Pre-release:** `0.x.y-alpha.z` -- APIs may change between releases
+- **Before 1.0:** `0.x.y` -- APIs may change between minor versions
 - **Stable:** `1.0.0+` -- backwards-compatible API guaranteed within major versions

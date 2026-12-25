@@ -44,7 +44,10 @@ public abstract class Context : IContext
     /// <summary>Unique identifier of the current invocation.</summary>
     public abstract string InvocationId { get; }
 
-    /// <summary>Cancellation token that fires when the invocation is aborted.</summary>
+    /// <summary>
+    ///     Cancelled when the connection of this attempt closes, or shortly before the time of the
+    ///     Lambda function runs out. Cancelling the invocation does not cancel this token.
+    /// </summary>
     public abstract CancellationToken Aborted { get; }
 
     /// <summary>Executes an async side effect durably. The result is journaled and replayed on retries.</summary>
@@ -406,6 +409,11 @@ public abstract class Context : IContext
     ///         fail the invocation. The winner is chosen by delivery order, which makes a
     ///         replayed attempt take the branch the original attempt took.
     ///     </para>
+    ///     <para>
+    ///         A <c>RunAsync</c> future is an exception. When it is combined with a call, a timer, an
+    ///         awakeable or a signal, and both end at almost the same moment, a later attempt can
+    ///         take the other branch.
+    ///     </para>
     /// </summary>
     /// <exception cref="ArgumentException">No futures were provided.</exception>
     public virtual ValueTask<T> Race<T>(params ReadOnlySpan<IDurableFuture<T>> futures)
@@ -432,6 +440,11 @@ public abstract class Context : IContext
     ///         Inputs are inspected in delivery order and only the input handed back is
     ///         deserialized: a failed branch is read from the delivery itself, without decoding a
     ///         payload, and a replayed attempt takes the branch the original attempt took.
+    ///     </para>
+    ///     <para>
+    ///         A <c>RunAsync</c> future is an exception. When it is combined with a call, a timer, an
+    ///         awakeable or a signal, and both end at almost the same moment, a later attempt can
+    ///         take the other branch.
     ///     </para>
     /// </summary>
     /// <exception cref="AggregateException">
@@ -546,6 +559,11 @@ public abstract class Context : IContext
     ///         from the delivery itself, without decoding a payload. Delivery order is the order
     ///         the journal recorded, so a replayed attempt yields the futures in the order the
     ///         original attempt saw them.
+    ///     </para>
+    ///     <para>
+    ///         A <c>RunAsync</c> future is an exception. When it is combined with a call, a timer, an
+    ///         awakeable or a signal, and both end at almost the same moment, a later attempt can
+    ///         get them in the other order.
     ///     </para>
     /// </summary>
     public virtual async IAsyncEnumerable<(IDurableFuture future, Exception? error)> WaitAll(

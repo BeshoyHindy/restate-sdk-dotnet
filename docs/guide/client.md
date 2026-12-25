@@ -68,7 +68,7 @@ var verified = await client.Attach<bool>(signup.InvocationId);
 - `Attach` waits for the end of the invocation.
 - `GetOutput` does not wait. While the invocation runs, it throws a `RestateIngressException` with status 470.
 - An empty result is null, as with `Call`.
-- `LookupWorkflow` finds a workflow by its key, and `LookupIdempotentInvocation` finds an invocation by its idempotency key. Both also answer for one that was never started. `Attach` and `GetOutput` then throw with status 404.
+- `LookupWorkflow` finds a workflow by its key. `LookupIdempotentInvocation("PricingService", "Quote", "order-123")` finds an invocation by its idempotency key. Both also answer for one that was never started. `Attach` and `GetOutput` then throw with status 404.
 
 ## Cancel
 
@@ -84,7 +84,7 @@ var invocationId = await client.Service("GreeterService").Send("Greet", "World")
 await client.Cancel(invocationId);
 ```
 
-The handler can undo its work first: see [Errors](errors.md#cancel). To kill, pause, resume or delete an invocation, use the [admin API](https://docs.restate.dev/admin-api/invocation/kill-an-invocation) or the Restate UI.
+The handler can undo its work first: see [Errors](errors.md#cancel). To do more, use the Restate UI or the [admin API](https://docs.restate.dev/admin-api/invocation/kill-an-invocation): send a `PATCH` request to `http://localhost:9070/invocations/{id}/kill`, or with `cancel`, `pause`, `resume`, `restart-as-new` or `purge` in place of `kill`.
 
 ## Answer an awakeable
 
@@ -118,7 +118,7 @@ catch (RestateIngressException error)
 | Property | Content |
 |---|---|
 | `StatusCode` | The HTTP status. For an error of the handler, the code of its `TerminalException` |
-| `Message` | The message of the handler or of Restate |
+| `Message` | The message of the handler or of Restate. If the answer is not JSON, for example from a gateway, its whole text |
 | `ErrorSource` | `invocation` if the handler failed, `ingress` if Restate refused the request, null if the server does not say. Servers before 1.7.4 do not |
 | `ErrorCode` | The code in the body of the answer. Restate 1.8 repeats the HTTP status there |
 
@@ -146,7 +146,9 @@ These errors do not come from Restate, and have other types:
 | Idempotency key, also in a lookup | Empty, with spaces around it, or not printable ASCII |
 | Id of an awakeable | Empty, or with a character other than a letter, a digit, `-`, `_` or `=` |
 
-An address cannot contain `.` or `..` as a key, so only a handler can call an object with such a key.
+An address cannot contain `.` or `..` as a key, so only a handler can call an object with such a key. Other special characters are allowed: the client escapes a name, key or scope such as `a/b c?d` in the address.
+
+The [ScopedClient sample](https://github.com/BeshoyHindy/restate-sdk-dotnet/tree/main/samples/ScopedClient) prints these properties for an error of a handler and for one of Restate.
 
 ## JSON
 
@@ -191,3 +193,25 @@ builder.Services
     .AddTypedClient(http => new RestateClient(http,
         new RestateClientOptions { AdminAddress = new Uri("http://localhost:9070") }));
 ```
+
+## Without the client
+
+Any HTTP program can use the same routes of the ingress. Send the request as JSON, with the header `content-type: application/json`.
+
+| To | Request |
+|---|---|
+| Call a service | `POST /restate/call/PricingService/Quote` |
+| Call a virtual object or a workflow | `POST /restate/call/CounterObject/my-counter/Add` |
+| Send | `send` in place of `call`. To start later, add `?delay=1500ms` |
+| Use a scope | `POST /restate/scope/pricing/call/PricingService/Quote` |
+| Wait for the result | `GET /restate/attach/{invocation id}` |
+| Get the result without waiting | `GET /restate/output/{invocation id}` |
+| Find a workflow | `POST /restate/lookup` with `{"target":"workflow","workflowName":"SignupWorkflow","workflowKey":"alice"}` |
+| Find an invocation by its idempotency key | `POST /restate/lookup` with `{"target":"idempotentInvocation","service":"PricingService","handler":"Quote","idempotencyKey":"order-123"}` |
+| Answer an awakeable | `POST /restate/awakeables/{id}/resolve`, or `/reject` with the reason as plain text |
+
+- The header `idempotency-key` sets the idempotency key, and `x-restate-limit-key` the limit key. A limit key needs a scope.
+- The answer to a send or a lookup is JSON with the `invocationId`.
+- In a lookup, add `key` for a virtual object, and `scope` if the invocation has one.
+- Escape names, keys and scopes: the key `a/b` becomes `a%2Fb`.
+- An error is JSON with `message` and `code`. The header `x-restate-error-source` has the `ErrorSource`.

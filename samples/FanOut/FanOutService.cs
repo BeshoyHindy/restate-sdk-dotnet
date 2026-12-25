@@ -74,9 +74,9 @@ public sealed class FanOutService
     }
 
     /// <summary>
-    ///     Demonstrates combining durable timers with side effects using Race.
-    ///     Processes an item but times out if it takes longer than a deadline.
-    ///     The timer and the work run concurrently — whichever finishes first wins.
+    ///     Processes an item, but gives up after five seconds.
+    ///     The work and the deadline are both steps, because a race between a step and
+    ///     <c>ctx.Timer</c> can take another branch on a later attempt.
     /// </summary>
     [Handler]
     public async Task<ItemResult> ProcessWithTimeout(Context ctx, BatchRequest request)
@@ -85,7 +85,7 @@ public sealed class FanOutService
 
         var item = request.Items.Length > 0 ? request.Items[0] : "default";
 
-        // Start both the work and a timer concurrently
+        // Start the work and the deadline at the same time
         var workFuture = ctx.RunAsync<ItemResult>($"process-{item}",
             async () => await ProcessItem(item));
 

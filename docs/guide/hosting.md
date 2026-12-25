@@ -23,7 +23,7 @@ await RestateHost.CreateBuilder()
     .RunAsync();
 ```
 
-The port is 9080 if you do not set it.
+The port is 9080 if you do not set it. `WithPort(0)` takes a free port, for example in a test. After `StartAsync` on the built app, its `Urls` show which one.
 
 ## ASP.NET Core
 
@@ -60,6 +60,8 @@ public class PriceList : IPriceList
     public decimal Find(string sku) => 9.99m;
 }
 ```
+
+Add the other types with `options.AddVirtualObject<T>()` and `options.AddWorkflow<T>()`.
 
 `AddRestate` registers your classes as scoped services, and each attempt gets its own scope.
 

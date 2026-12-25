@@ -127,7 +127,7 @@ public class CartObject
 }
 ```
 
-`ctx.ClearAll()` deletes all values of the key, and `ctx.StateKeys()` lists their names. The SDK sends a new value to Restate with the next step, call, send or sleep, or when the handler suspends or ends. A wait for an awakeable or a signal does not send it. Until then a shared handler reads the old value.
+`ctx.ClearAll()` deletes all values of the key, and `ctx.StateKeys()` lists their names. The SDK sends a new value to Restate with the next step, call, send or sleep, when you create an awakeable or a signal, or when the handler suspends or ends. A wait for an awakeable or a signal that you created before does not send it. Until then a shared handler reads the old value.
 
 Each state operation takes a name as its last argument, for example `ctx.Get(Items, "load items")`. The Restate UI shows it. It changes nothing else.
 
@@ -163,7 +163,7 @@ await review.ResolveSignal(ctx, "approval", "granted");
 await review.RejectSignal(ctx, "approval", "not approved");
 ```
 
-`ctx.Signal<T>()` without a name returns a `SignalHandle<T>` with an `Index`. Give that index to the other handler, which passes it in place of the name. Here too, only the first answer counts.
+`ctx.Signal<T>()` without a name returns a `SignalHandle<T>` with an `Index`. Pass the index and `ctx.InvocationId` to the other handler in the request of a call or a send. That handler answers with `ctx.ResolveSignal(id, index, value)` or `ctx.RejectSignal(id, index, reason)`. Here too, only the first answer counts.
 
 A program outside Restate cannot answer a named signal with the client. Use an awakeable for that.
 

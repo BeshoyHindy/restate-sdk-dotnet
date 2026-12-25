@@ -5,7 +5,7 @@ Thank you for your interest in contributing! This is a community-driven project 
 ## Prerequisites
 
 - [.NET 10.0 SDK](https://dotnet.microsoft.com/download) or later
-- [Restate Server](https://docs.restate.dev/installation) (for end-to-end testing)
+- [Docker](https://docs.docker.com/get-started/get-docker/) for the container tests, and for a local Restate server: `docker compose up -d`
 
 ## Building
 
@@ -98,12 +98,16 @@ Use these words the same way everywhere:
 | Restate | the server |
 | service | the program that the reader writes |
 
-Build the site to check the links. The pages go to `docs/_site`.
+Build the site to check the links. The pages go to `docs/_site`. The API pages need the source generator in Release.
 
 ```bash
 dotnet tool restore
+dotnet build src/Restate.Sdk.Generators -c Release
 dotnet docfx docs/docfx.json --warningsAsErrors
 ```
+
+When you rename or remove a page, leave one with a `redirect_url` in its place, so that old links
+still work. See `docs/guide/testcontainers.md`.
 
 ## Branching and Releases
 

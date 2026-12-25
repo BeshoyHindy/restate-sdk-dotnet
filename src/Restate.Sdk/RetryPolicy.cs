@@ -26,7 +26,7 @@ public sealed record RetryPolicy
     public TimeSpan MaxDelay { get; init; } = TimeSpan.FromSeconds(5);
 
     /// <summary>
-    ///     Maximum number of retry attempts before the failure is propagated.
+    ///     Maximum number of attempts, the first one included, before the failure is propagated.
     ///     <c>null</c> means unlimited attempts (bounded only by <see cref="MaxDuration" />).
     ///     Reaching it records the run as a terminal failure with code 500 and the message
     ///     <c>Run '&lt;name&gt;' failed after N attempt(s)</c>; the handler sees a
