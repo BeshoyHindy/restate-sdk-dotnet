@@ -496,6 +496,7 @@ public class Handler : RestateLambdaHandler
 ```
 
 Configure the Lambda function handler as `YourAssembly::YourNamespace.Handler::FunctionHandler`.
+The [Lambda guide](docs/guide/lambda.md) shows the project setup and the registration with Restate.
 
 ### NativeAOT
 
