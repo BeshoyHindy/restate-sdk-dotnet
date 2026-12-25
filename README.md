@@ -793,18 +793,18 @@ dotnet run
 | 0.4.0 | 1.6.0+ | v5 - v7 | .NET 10.0 |
 | 0.4.1 | 1.6.0+ | v5 - v7 | .NET 10.0 |
 | 0.4.2 | 1.6.0+ | v5 - v7 | .NET 10.0 |
-| 0.5.0 | 1.6.0+ | v5 - v7 | .NET 10.0 | <!-- x-release-please-version -->
+| 0.5.0 | 1.7.0+ | v5 - v7 | .NET 10.0 | <!-- x-release-please-version -->
 
 The last row always names the current release and the release tooling keeps it there;
 rows for earlier releases are added by hand when a release is cut.
 
 The protocol version is negotiated per invocation from the request content type, so the SDK and the
-server settle on the highest version both support; v5 is the floor, which is why the minimum server
-version has not moved. 0.3.0 was the first release to carry scope and limit key, signals, and
-`RestateIngressException`; 0.4.0 adds the unnamed signal handle, entry names on state operations,
-and the ingress lookups with their scope-bound client. 0.4.1 changed only the registry the tests
-and the Testcontainers harness pull the server image from, not any SDK behaviour. Everything else
-documented here is in 0.2.1.
+server settle on the highest version both support; v5 is the floor. The minimum server version is
+1.7 because `RestateClient` uses ingress routes that restate-server 1.6 answers with 404. 0.3.0 was
+the first release to carry scope and limit key, signals, and `RestateIngressException`; 0.4.0 adds
+the unnamed signal handle, entry names on state operations, and the ingress lookups with their
+scope-bound client. 0.4.1 changed only the registry the tests and the Testcontainers harness pull
+the server image from, not any SDK behaviour. Everything else documented here is in 0.2.1.
 
 Individual features can need a newer server than that minimum. Scope and limit key are protocol v7
 fields, so a handler that sets either on a stream the server negotiated below v7 fails the call with

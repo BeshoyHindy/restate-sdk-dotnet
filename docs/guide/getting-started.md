@@ -197,6 +197,10 @@ The client addresses the versioned ingress routes (`/restate/call/...`, `/restat
 service name, key, handler name, scope and invocation id it puts in a path, so a
 virtual-object key such as `a/b c?d` addresses the key rather than a different route.
 
+An ingress behind a gateway can have a path in its address, which the client keeps:
+`new RestateClient("http://gateway/restate-ingress")` calls
+`http://gateway/restate-ingress/restate/call/...`.
+
 > On restate-server 1.8 the ingress silently drops every client-supplied `x-restate-*` request
 > header except `x-restate-limit-key`, which it reads before the drop. `RestateClient` has no
 > per-call header API, so this only affects callers that add such headers themselves — through
