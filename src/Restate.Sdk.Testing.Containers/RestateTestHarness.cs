@@ -102,6 +102,9 @@ public sealed class RestateTestHarness : IAsyncDisposable
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A running harness; dispose it to tear everything down.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="configure" /> is <see langword="null" />.</exception>
+    /// <exception cref="InvalidOperationException">
+    ///     The server rejected the endpoint. The message holds the status and the server's answer.
+    /// </exception>
     /// <exception cref="TimeoutException">
     ///     Startup did not complete within <see cref="RestateTestHarnessOptions.StartupTimeout" />.
     /// </exception>

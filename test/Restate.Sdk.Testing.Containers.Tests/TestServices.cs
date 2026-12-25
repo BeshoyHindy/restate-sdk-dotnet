@@ -17,6 +17,17 @@ public sealed class HarnessGreeterService
     }
 }
 
+/// <summary>A service that the server refuses to register, because it reserves names that start with "restate".</summary>
+[Service(Name = "restate_refused")]
+public sealed class HarnessRefusedService
+{
+    [Handler]
+    public Task<string> Greet(Context ctx)
+    {
+        return Task.FromResult("never called");
+    }
+}
+
 /// <summary>A virtual object used to prove state persists across calls to the same key.</summary>
 [VirtualObject]
 public sealed class HarnessCounterObject

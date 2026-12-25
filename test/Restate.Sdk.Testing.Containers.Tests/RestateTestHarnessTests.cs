@@ -169,4 +169,14 @@ public sealed class RestateTestHarnessTests
         Assert.NotNull(ex.StatusCode);
         Assert.Contains("cancel", ex.Message, StringComparison.OrdinalIgnoreCase);
     }
+
+    [DockerFact]
+    public async Task Start_reports_why_the_server_rejected_the_endpoint()
+    {
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => RestateTestHarness.StartAsync(b => b.AddService<HarnessRefusedService>()));
+
+        // Only the server's own answer names the service.
+        Assert.Contains("restate_refused", ex.Message, StringComparison.Ordinal);
+    }
 }

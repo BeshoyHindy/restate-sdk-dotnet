@@ -101,7 +101,8 @@ suite red overnight. Set it explicitly, as above, when your suite wants to pin a
 
 `StartupTimeout` defaults to two minutes and covers the whole startup — Endpoint, container, and
 deployment registration. Overrunning it throws `TimeoutException`, and everything already started
-is torn down.
+is torn down. If the server rejects your services, `StartAsync` does not wait for the timeout: it
+throws an `InvalidOperationException` with the server's answer.
 
 ## Driving the container directly
 
@@ -158,11 +159,12 @@ using var client = container.CreateIngressClient();
 var reply = await client.Service("GreeterService").Call<string>("Greet", "World");
 ```
 
-`RegisterDeploymentAsync` retries until the admin API accepts the deployment — the Endpoint has to
-be reachable from inside the container for discovery to succeed — and then polls the deployment
-list until it appears. No blind sleeps, and it gives up with a `TimeoutException` after two
-minutes. Forwarding a port that is already forwarded is tolerated, so the call is safe to make
-whichever way the port was exposed.
+`RegisterDeploymentAsync` registers the Endpoint once and then polls the deployment list until it
+appears. The Endpoint has to be reachable from inside the container. If the server rejects it, for
+example because of an invalid service definition, the call throws an `InvalidOperationException`
+with the server's answer. It gives up with a `TimeoutException` after two minutes. Forwarding a
+port that is already forwarded is tolerated, so the call is safe to make whichever way the port was
+exposed.
 
 ## Choosing between mock contexts and the harness
 
