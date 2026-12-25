@@ -14,6 +14,8 @@ internal sealed record GreetResponse(string Message);
 [JsonSerializable(typeof(GreetRequest))]
 [JsonSerializable(typeof(GreetResponse))]
 [JsonSerializable(typeof(string))]
+[JsonSerializable(typeof(int))]
+[JsonSerializable(typeof(int?))]
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 internal sealed partial class ClientTestJsonContext : JsonSerializerContext;
 
@@ -798,6 +800,91 @@ public class RestateClientTests
         }
     }
 
+    // ── Empty results ──
+
+    /// <summary>Every operation that reads a handler's result.</summary>
+    private static Func<Task<T>>[] ResultReaders<T>(RestateClient client, JsonTypeInfo<T> typeInfo)
+    {
+        var service = client.Service("Greeter");
+        return
+        [
+            () => service.Call<T>("Greet"),
+            () => service.Call("Greet", new GreetRequest("Ada"), ClientTestJsonContext.Default.GreetRequest, typeInfo),
+            () => service.Call("Greet", typeInfo),
+            () => client.Attach<T>("inv-1"),
+            () => client.Attach("inv-1", typeInfo),
+            () => client.GetOutput<T>("inv-1"),
+            () => client.GetOutput("inv-1", typeInfo)
+        ];
+    }
+
+    private static async Task AssertEmptyResultIsNull<T>(RestateClient client, JsonTypeInfo<T> typeInfo)
+    {
+        foreach (var read in ResultReaders(client, typeInfo))
+            Assert.Null(await read());
+    }
+
+    private static async Task AssertEmptyResultThrows(RestateClient client)
+    {
+        foreach (var read in ResultReaders(client, ClientTestJsonContext.Default.Int32))
+        {
+            var exception = await Assert.ThrowsAsync<JsonException>(read);
+            Assert.Equal("The answer is empty, and Int32 cannot be null.", exception.Message);
+        }
+    }
+
+    [Theory]
+    [InlineData("application/json")]
+    [InlineData(null)]
+    public async Task EmptyResult_IsReadAsNull(string? contentType)
+    {
+        var (client, handler) = CreateClient();
+        handler.ResponseBody = "";
+        handler.ResponseContentType = contentType;
+
+        await AssertEmptyResultIsNull(client, ClientTestJsonContext.Default.GreetResponse);
+        await AssertEmptyResultIsNull(client, ClientTestJsonContext.Default.String);
+        await AssertEmptyResultIsNull(client, ClientTestJsonContext.Default.NullableInt32);
+    }
+
+    [Theory]
+    [InlineData("application/json")]
+    [InlineData(null)]
+    public async Task EmptyResult_ForATypeThatCannotBeNull_Throws(string? contentType)
+    {
+        var (client, handler) = CreateClient();
+        handler.ResponseBody = "";
+        handler.ResponseContentType = contentType;
+
+        await AssertEmptyResultThrows(client);
+    }
+
+    [Fact]
+    public async Task EmptyResult_WithoutAContentLength_IsReadTheSameWay()
+    {
+        using var http = new HttpClient(new UnsizedEmptyResponseHandler())
+        {
+            BaseAddress = new Uri("http://localhost:8080")
+        };
+        using var client = new RestateClient(http);
+
+        await AssertEmptyResultIsNull(client, ClientTestJsonContext.Default.String);
+        await AssertEmptyResultThrows(client);
+    }
+
+    [Theory]
+    [InlineData("not json")]
+    [InlineData(" ")]
+    public async Task ResultThatIsNotJson_StillThrows(string responseBody)
+    {
+        var (client, handler) = CreateClient();
+        handler.ResponseBody = responseBody;
+
+        await Assert.ThrowsAsync<JsonException>(() => client.Service("Greeter").Call<string>("Greet"));
+        await Assert.ThrowsAsync<JsonException>(
+            () => client.Attach("inv-1", ClientTestJsonContext.Default.GreetResponse));
+    }
+
     // ── Scope and limit key ──
 
     [Fact]
@@ -1430,7 +1517,7 @@ public class RestateClientTests
         public string? LastRequestBody { get; private set; }
         public TrackingStringContent? LastResponseContent { get; private set; }
         public string ResponseBody { get; set; } = "{}";
-        public string ResponseContentType { get; set; } = "application/json";
+        public string? ResponseContentType { get; set; } = "application/json";
         public HttpStatusCode ResponseStatusCode { get; set; } = HttpStatusCode.OK;
         public Dictionary<string, string> ResponseHeaders { get; } = [];
 
@@ -1441,7 +1528,9 @@ public class RestateClientTests
             LastRequestBody = request.Content is null
                 ? null
                 : await request.Content.ReadAsStringAsync(cancellationToken);
-            LastResponseContent = new TrackingStringContent(ResponseBody, ResponseContentType);
+            LastResponseContent = new TrackingStringContent(ResponseBody, ResponseContentType ?? "application/json");
+            if (ResponseContentType is null)
+                LastResponseContent.Headers.ContentType = null;
             var response = new HttpResponseMessage(ResponseStatusCode) { Content = LastResponseContent };
             foreach (var (name, value) in ResponseHeaders)
                 response.Headers.Add(name, value);
@@ -1458,6 +1547,30 @@ public class RestateClientTests
         {
             IsDisposed = true;
             base.Dispose(disposing);
+        }
+    }
+
+    /// <summary>Answers with an empty body whose length the response does not state, as a chunked one.</summary>
+    private sealed class UnsizedEmptyResponseHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new UnsizedEmptyContent() });
+        }
+    }
+
+    private sealed class UnsizedEmptyContent : HttpContent
+    {
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+        {
+            return Task.CompletedTask;
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
         }
     }
 }

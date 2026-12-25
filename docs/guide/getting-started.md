@@ -150,6 +150,9 @@ var invocationId = await client.Service("EmailService")
     .Send("SendEmail", request, delay: TimeSpan.FromHours(1));
 ```
 
+A handler that returns nothing, or null, has an empty result. `Call`, `Attach` and `GetOutput` return
+`null` for it. When the result type cannot be null, such as `int`, they throw a `JsonException`.
+
 The client addresses the versioned ingress routes (`/restate/call/...`, `/restate/send/...`,
 `/restate/scope/{scope}/...`, `/restate/attach/{id}`, `/restate/output/{id}`), and escapes every
 service name, key, handler name, scope and invocation id it puts in a path, so a

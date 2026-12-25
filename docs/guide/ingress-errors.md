@@ -121,6 +121,8 @@ Not every failure the client raises is an ingress failure:
 - `JsonException` when a send or a lookup answered with a success status but no `invocationId` in
   the body: the request was accepted, so there is no failure to report, but there is no handle to
   hand back either.
+- `JsonException` when a result is not JSON, or does not fit the type you asked for. An empty result
+  is returned as `null`, so it throws only for a type that cannot be null, such as `int`.
 - A plain `HttpRequestException` for a transport failure that never reached the ingress.
 
 A lookup is worth calling out separately. The ingress derives the invocation id from the target
