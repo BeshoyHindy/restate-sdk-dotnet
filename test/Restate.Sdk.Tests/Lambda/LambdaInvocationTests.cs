@@ -1,0 +1,148 @@
+using System.Text.Json;
+using Amazon.Lambda.APIGatewayEvents;
+using Amazon.Lambda.Core;
+using Google.Protobuf;
+using Restate.Sdk.Internal.Protocol;
+using Gen = Restate.Sdk.Internal.Protocol.Generated;
+
+namespace Restate.Sdk.Tests.Lambda;
+
+[Service(Name = "LambdaProbe")]
+public class LambdaProbeService
+{
+    [Handler]
+    public Task<int> Length(Context ctx, string text) => Task.FromResult(text.Length);
+
+    [Handler]
+    public Task<string> Fill(Context ctx, int length) => Task.FromResult(new string('x', length));
+
+    [Handler]
+    public async Task<string> FillInRun(Context ctx, int length)
+    {
+        var filled = await ctx.Run("fill", () => new string('x', length));
+        return await ctx.Run("measure", () => $"length {filled.Length}");
+    }
+}
+
+/// <summary>Whole invocations through <see cref="RestateLambdaHandler.FunctionHandler" />.</summary>
+public class LambdaInvocationTests
+{
+    private const int OneMegabyte = 1024 * 1024;
+
+    [Fact]
+    public async Task RequestOfOneMegabyte_ReachesTheHandler()
+    {
+        var frames = await Invoke("LambdaProbe/Length", new string('x', OneMegabyte));
+
+        Assert.Equal(OneMegabyte, Output<int>(frames));
+    }
+
+    [Fact]
+    public async Task OutputOfOneMegabyte_IsReturned()
+    {
+        var frames = await Invoke("LambdaProbe/Fill", OneMegabyte);
+
+        Assert.Equal(OneMegabyte, Output<string>(frames).Length);
+    }
+
+    [Fact]
+    public async Task RunResultOfOneMegabyte_IsReturned()
+    {
+        var frames = await Invoke("LambdaProbe/FillInRun", OneMegabyte);
+
+        var first = frames.First(frame => frame.Type == MessageType.ProposeRunCompletion);
+        var result = Gen.ProposeRunCompletionMessage.Parser.ParseFrom(first.Payload);
+        Assert.Equal(OneMegabyte, JsonSerializer.Deserialize<string>(result.Value.Span)!.Length);
+    }
+
+    private static T Output<T>(List<(MessageType Type, byte[] Payload)> frames)
+    {
+        var output = Assert.Single(frames, frame => frame.Type == MessageType.OutputCommand);
+        var message = Gen.OutputCommandMessage.Parser.ParseFrom(output.Payload);
+        return JsonSerializer.Deserialize<T>(message.Value.Content.Span)!;
+    }
+
+    /// <summary>
+    ///     Sends the first attempt of an invocation and returns the frames of the response. The
+    ///     function has a minute to answer, so one that waits for its deadline fails the test.
+    /// </summary>
+    private static async Task<List<(MessageType Type, byte[] Payload)>> Invoke<TInput>(string target, TInput input)
+    {
+        var start = new Gen.StartMessage { Id = ByteString.CopyFromUtf8("inv-1"), DebugId = "inv-1", KnownEntries = 1 };
+        var command = new Gen.InputCommandMessage
+        {
+            Value = new Gen.Value { Content = ByteString.CopyFrom(JsonSerializer.SerializeToUtf8Bytes(input)) }
+        };
+        using var body = new MemoryStream();
+        Write(body, MessageType.Start, start);
+        Write(body, MessageType.InputCommand, command);
+
+        var response = await new Function().FunctionHandler(
+                new APIGatewayProxyRequest
+                {
+                    Path = "/invoke/" + target,
+                    Headers = new Dictionary<string, string>
+                    {
+                        ["content-type"] = "application/vnd.restate.invocation.v6"
+                    },
+                    Body = Convert.ToBase64String(body.ToArray()),
+                    IsBase64Encoded = true
+                },
+                new FakeLambdaContext())
+            .WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(200, response.StatusCode);
+        Assert.True(response.IsBase64Encoded, response.Body);
+        return Read(Convert.FromBase64String(response.Body));
+    }
+
+    private static void Write(MemoryStream stream, MessageType type, IMessage message)
+    {
+        var payload = message.ToByteArray();
+        Span<byte> header = stackalloc byte[MessageHeader.Size];
+        MessageHeader.Create(type, MessageFlags.None, (uint)payload.Length).Write(header);
+        stream.Write(header);
+        stream.Write(payload);
+    }
+
+    private static List<(MessageType Type, byte[] Payload)> Read(ReadOnlySpan<byte> body)
+    {
+        var frames = new List<(MessageType, byte[])>();
+        while (body.Length > 0)
+        {
+            var header = MessageHeader.Read(body);
+            body = body[MessageHeader.Size..];
+            frames.Add((header.Type, body[..(int)header.Length].ToArray()));
+            body = body[(int)header.Length..];
+        }
+
+        return frames;
+    }
+
+    private sealed class Function : RestateLambdaHandler
+    {
+        public override void Register() => Bind<LambdaProbeService>();
+    }
+
+    private sealed class FakeLambdaContext : ILambdaContext
+    {
+        public string AwsRequestId => "test-request";
+        public IClientContext ClientContext => null!;
+        public string FunctionName => "test-function";
+        public string FunctionVersion => "1";
+        public ICognitoIdentity Identity => null!;
+        public string InvokedFunctionArn => "arn:aws:lambda:test";
+        public ILambdaLogger Logger { get; } = new FakeLambdaLogger();
+        public string LogGroupName => "test-group";
+        public string LogStreamName => "test-stream";
+        public int MemoryLimitInMB => 128;
+        public TimeSpan RemainingTime => TimeSpan.FromMinutes(1);
+    }
+
+    private sealed class FakeLambdaLogger : ILambdaLogger
+    {
+        public void Log(string message) => Console.Write(message);
+
+        public void LogLine(string message) => Console.WriteLine(message);
+    }
+}
