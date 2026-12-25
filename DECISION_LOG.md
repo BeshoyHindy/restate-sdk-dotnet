@@ -344,3 +344,15 @@ negotiation range and the single vendored proto; this entry amends only its last
 - Wait for open runs before the attempt ends: rejected for now, because a handler that returns would then wait for work it did not ask for
 
 A plain `Run` is still journaled when its closure has ended, because the handler does nothing else meanwhile. Against a call or a signal, a run is ranked by when this process saw the two results, and the server can record them the other way around when they arrive together.
+
+## 29. The First Delivery to an Awakeable Counts
+
+**Decision:** An awakeable, or an unnamed signal, keeps the first result the runtime delivers. Later deliveries are ignored. Named signals are unchanged.
+
+**Context:** The server records every delivery, also a second one for the same awakeable. The handler acted on the first, but a later attempt read all of them before the handler started and handed out the last. An approval turned into a rejection, or the other way around.
+
+**Rationale:**
+- A handler makes one wait for each awakeable, and the first delivery is the one it can have acted on
+
+**Alternatives:**
+- Refuse the second delivery at the sender: not possible, because the ingress accepts it before the SDK sees it

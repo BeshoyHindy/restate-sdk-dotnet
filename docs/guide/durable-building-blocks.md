@@ -87,6 +87,8 @@ decodes nothing. A timer is the non-generic `IDurableFuture`, which the typed co
 take, so give an awakeable a timeout with `ctx.WaitAll(awakeable, ctx.Timer(timeout))` and look at
 which future it yields first.
 
+The first delivery counts. If an awakeable is resolved or rejected again, later deliveries are ignored.
+
 ## Signals
 
 A **signal** is a durable value delivered to a running invocation from outside it. The handler

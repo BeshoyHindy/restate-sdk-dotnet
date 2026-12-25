@@ -103,6 +103,7 @@ internal sealed class CompletionManager<TKey> where TKey : notnull
     // managers (a call and an awakeable raced against each other) stay comparable.
     private readonly ArrivalClock _arrivals;
     private readonly SuspensionNotice? _suspension;
+    private readonly bool _firstDeliveryWins;
 
     // Set once when the input stream closes. After that point no completion can ever
     // arrive, so every pending wait — and every wait registered afterwards — is
@@ -124,10 +125,16 @@ internal sealed class CompletionManager<TKey> where TKey : notnull
     ///     its waits with another manager's.
     /// </param>
     /// <param name="suspension">What a wait that suspends records once its exception reaches the handler.</param>
-    public CompletionManager(ArrivalClock? arrivals = null, SuspensionNotice? suspension = null)
+    /// <param name="firstDeliveryWins">
+    ///     True where a key stands for one wait but can be delivered to more than once, such as an
+    ///     awakeable that is resolved twice. Every attempt then sees the first delivery.
+    /// </param>
+    public CompletionManager(ArrivalClock? arrivals = null, SuspensionNotice? suspension = null,
+        bool firstDeliveryWins = false)
     {
         _arrivals = arrivals ?? new ArrivalClock();
         _suspension = suspension;
+        _firstDeliveryWins = firstDeliveryWins;
     }
 
     public CompletionSource Register(TKey entryIndex)
@@ -235,6 +242,9 @@ internal sealed class CompletionManager<TKey> where TKey : notnull
 
     public bool TryComplete(TKey entryIndex, CompletionResult result)
     {
+        if (IsRepeated(entryIndex))
+            return false;
+
         // Stamped before the wait is resolved, so a handler woken by it already observes the
         // position this result was delivered at.
         var arrivalOrder = _arrivals.Next();
@@ -263,6 +273,9 @@ internal sealed class CompletionManager<TKey> where TKey : notnull
 
     public bool TryFail(TKey entryIndex, ushort code, string message)
     {
+        if (IsRepeated(entryIndex))
+            return false;
+
         var arrivalOrder = _arrivals.Next();
 
         if (_slots.TryRemove(entryIndex, out var slot))
@@ -359,6 +372,14 @@ internal sealed class CompletionManager<TKey> where TKey : notnull
 
         ids.Sort();
         return ids;
+    }
+
+    /// <summary>Whether a delivery comes after the one that counts and has to be ignored.</summary>
+    private bool IsRepeated(TKey entryIndex)
+    {
+        return _firstDeliveryWins
+               && _slots.TryGetValue(entryIndex, out var slot)
+               && (slot.Kind != CompletionSlot.SlotKind.Tcs || slot.Tcs.Task.IsCompleted);
     }
 
     private void FailWithFault(CompletionSource tcs, TerminalException fault)

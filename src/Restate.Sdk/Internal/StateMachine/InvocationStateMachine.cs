@@ -94,7 +94,7 @@ internal sealed partial class InvocationStateMachine : IDisposable
         _writer = writer;
 
         _completions = new CompletionManager<int>(_arrivals, _suspension);
-        _signalCompletions = new CompletionManager<int>(_arrivals, _suspension);
+        _signalCompletions = new CompletionManager<int>(_arrivals, _suspension, firstDeliveryWins: true);
         _namedSignals = new CompletionManager<string>(_arrivals, _suspension);
 
         JsonOptions = jsonOptions ?? JsonSerde.SerializerOptions;
