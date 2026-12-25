@@ -35,6 +35,21 @@ internal sealed class InvocationHandler
             : new ConcurrentDictionary<string, ILogger>(StringComparer.Ordinal);
     }
 
+    // The signature that the compiled Restate.Sdk.Lambda 0.5.0 calls. NuGet lets a project combine it
+    // with a newer Restate.Sdk.
+    public Task HandleAsync(
+        PipeReader requestBodyReader,
+        PipeWriter responseBodyWriter,
+        ServiceDefinition service,
+        HandlerDefinition handler,
+        IServiceProvider serviceProvider,
+        ServiceProtocolVersion protocolVersion,
+        CancellationToken ct)
+    {
+        return HandleAsync(requestBodyReader, responseBodyWriter, service, handler, serviceProvider,
+            protocolVersion, ct, traceParent: null, traceState: null);
+    }
+
     public async Task HandleAsync(
         PipeReader requestBodyReader,
         PipeWriter responseBodyWriter,
