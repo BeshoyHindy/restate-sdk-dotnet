@@ -51,7 +51,7 @@ public sealed partial class DocsTests
         """;
 
     private static readonly string[] Fences =
-        ["csharp", "csharp fragment", "bash", "bash background", "text", "json", "xml", "yaml"];
+        ["csharp", "csharp fragment", "bash", "bash background", "shell", "text", "json", "xml", "yaml"];
 
     // Harmless in an example: a method without an await, a value or a local function that nobody uses.
     private static readonly string[] Allowed = ["CS1998", "CS0168", "CS0219", "CS8321"];
