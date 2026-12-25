@@ -42,7 +42,9 @@ internal sealed class InvocationHandler
         HandlerDefinition handler,
         IServiceProvider serviceProvider,
         ServiceProtocolVersion protocolVersion,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? traceParent = null,
+        string? traceState = null)
     {
         var startTimestamp = Stopwatch.GetTimestamp();
         var outcome = InvocationOutcome.Error;
@@ -65,7 +67,7 @@ internal sealed class InvocationHandler
 
             Log.InvocationStarted(logger, service.Name, handler.Name, startInfo.InvocationId);
 
-            activity = StartActivity(service, handler, sm.Headers, startInfo.InvocationId);
+            activity = StartActivity(service, handler, sm.Headers, startInfo.InvocationId, traceParent, traceState);
 
             // ctx.Logger: replay-aware wrapper over a handler-facing logger, with an
             // invocation-id scope spanning the handler execution. Skipped entirely when
@@ -251,25 +253,17 @@ internal sealed class InvocationHandler
 
     private static Activity? StartActivity(
         ServiceDefinition service, HandlerDefinition handler,
-        IReadOnlyDictionary<string, string> headers, string invocationId)
+        IReadOnlyDictionary<string, string> headers, string invocationId, string? traceParent, string? traceState)
     {
         // No listeners (the production default without tracing) — skip the header lookup
         // and name formatting entirely instead of allocating per invocation.
         if (!ActivitySource.HasListeners())
             return null;
 
-        ActivityContext parentContext = default;
-
-        if (headers.TryGetValue("traceparent", out var traceparent))
-        {
-            headers.TryGetValue("tracestate", out var tracestate);
-            ActivityContext.TryParse(traceparent, tracestate, out parentContext);
-        }
-
         var activity = ActivitySource.StartActivity(
             handler.GetActivityDisplayName(service.Name),
             ActivityKind.Server,
-            parentContext);
+            FindParentContext(headers, traceParent, traceState));
 
         if (activity is not null)
         {
@@ -282,6 +276,27 @@ internal sealed class InvocationHandler
         }
 
         return activity;
+    }
+
+    /// <summary>
+    ///     The parent of the invocation's span: the attempt, whose context the server sends with the
+    ///     request when it traces, and otherwise the original caller, whose headers are stored with the
+    ///     input. The default value, when neither sent one, leaves the span under the current activity.
+    /// </summary>
+    private static ActivityContext FindParentContext(
+        IReadOnlyDictionary<string, string> headers, string? traceParent, string? traceState)
+    {
+        if (ActivityContext.TryParse(traceParent, traceState, out var attempt))
+            // The span of the web framework sits between the two, but only when a listener asked for
+            // it, which gives it a named source. Others appear in no trace.
+            return Activity.Current is { Source.Name.Length: > 0 } request && request.TraceId == attempt.TraceId
+                ? request.Context
+                : attempt;
+
+        headers.TryGetValue("traceparent", out var callerParent);
+        headers.TryGetValue("tracestate", out var callerState);
+        ActivityContext.TryParse(callerParent, callerState, out var caller);
+        return caller;
     }
 
     private static Restate.Sdk.Context CreateContext(

@@ -100,15 +100,23 @@ public sealed class WireHost : IAsyncLifetime
     /// <summary>The frames of one attempt over HTTP/2 whose request ends after the journal.</summary>
     internal async Task<List<Frame>> SendAsync(ServerJournal journal)
     {
-        return await PostAsync(journal.BeginAttempt(), PathOf(journal));
+        return await PostAsync(journal.BeginAttempt(), PathOf(journal), journal.RequestHeaders);
     }
 
     /// <summary>The frames the SDK answers a whole request body with.</summary>
-    internal async Task<List<Frame>> PostAsync(byte[] body, string path = "/invoke/ScriptedService/Run")
+    internal async Task<List<Frame>> PostAsync(byte[] body, string path = "/invoke/ScriptedService/Run",
+        Dictionary<string, string>? headers = null)
     {
-        using var content = new ByteArrayContent(body);
-        content.Headers.TryAddWithoutValidation("content-type", ContentType);
-        using var response = await _http.PostAsync(UrlOf(path), content);
+        using var request = new HttpRequestMessage(HttpMethod.Post, UrlOf(path))
+        {
+            Version = HttpVersion.Version20,
+            VersionPolicy = HttpVersionPolicy.RequestVersionExact,
+            Content = new ByteArrayContent(body)
+        };
+        request.Content.Headers.TryAddWithoutValidation("content-type", ContentType);
+        foreach (var (name, value) in headers ?? [])
+            request.Headers.TryAddWithoutValidation(name, value);
+        using var response = await _http.SendAsync(request);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return Frame.ParseAll(await response.Content.ReadAsByteArrayAsync());
     }
@@ -136,7 +144,7 @@ public sealed class WireHost : IAsyncLifetime
         var response = await _lambda.FunctionHandler(new APIGatewayProxyRequest
         {
             Path = PathOf(journal),
-            Headers = new Dictionary<string, string> { ["content-type"] = ContentType },
+            Headers = new Dictionary<string, string>(journal.RequestHeaders) { ["content-type"] = ContentType },
             Body = Convert.ToBase64String(journal.BeginAttempt()),
             IsBase64Encoded = true
         }, new LambdaContext());

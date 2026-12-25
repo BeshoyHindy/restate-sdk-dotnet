@@ -180,7 +180,9 @@ public static class RestateEndpointRouteBuilderExtensions
                     handlerDef,
                     context.RequestServices,
                     protocolVersion,
-                    context.RequestAborted);
+                    context.RequestAborted,
+                    context.Request.Headers.TraceParent,
+                    context.Request.Headers.TraceState);
             }
             catch
             {

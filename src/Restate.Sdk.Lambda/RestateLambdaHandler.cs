@@ -344,7 +344,9 @@ public abstract class RestateLambdaHandler
                 handlerDef,
                 _services,
                 protocolVersion,
-                cts.Token).ConfigureAwait(false);
+                cts.Token,
+                traceParent: GetHeader(request, "traceparent"),
+                traceState: GetHeader(request, "tracestate")).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
