@@ -63,6 +63,9 @@ dotnet run
 restate deployments register http://localhost:9080
 ```
 
+The service logs a warning that request identity verification is disabled. That is expected when you
+run locally. Before you deploy, see [Request identity](request-identity.md).
+
 Invoke the service:
 
 ```bash
