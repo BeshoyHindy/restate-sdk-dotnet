@@ -319,8 +319,11 @@ public abstract class RestateLambdaHandler
             : new CancellationTokenSource();
 
         // Process via in-memory pipes — use try/finally to ensure pipes are completed.
-        var requestPipe = new Pipe();
-        var responsePipe = new Pipe();
+        // The request is written before anything reads it, and the response is read only after the
+        // handler has ended, so a pipe that pauses its writer at a size would wait forever.
+        var unbounded = new PipeOptions(pauseWriterThreshold: 0);
+        var requestPipe = new Pipe(unbounded);
+        var responsePipe = new Pipe(unbounded);
 
         try
         {
