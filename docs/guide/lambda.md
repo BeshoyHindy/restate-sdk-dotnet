@@ -72,3 +72,86 @@ public class Handler : RestateLambdaHandler
 ## Keys and telemetry
 
 Call `WithIdentityKeys` and `ConfigureTelemetry` in `Register` too. Later calls throw. See [Request identity](request-identity.md) and [Telemetry](telemetry.md).
+
+## Native AOT
+
+A [native](native-aot.md) function is a program instead of a class library.
+
+1. Create a console project and add the packages.
+
+   ```bash
+   dotnet new console --framework net10.0 -o MyFunction
+   cd MyFunction
+   dotnet add package Restate.Sdk.Lambda
+   dotnet add package Amazon.Lambda.RuntimeSupport
+   ```
+
+2. Add these properties to the project file. Lambda starts the file `bootstrap`. Its system has no ICU library, and without the last property the program stops when it starts.
+
+   ```xml
+   <PropertyGroup>
+     <PublishAot>true</PublishAot>
+     <AssemblyName>bootstrap</AssemblyName>
+     <InvariantGlobalization>true</InvariantGlobalization>
+   </PropertyGroup>
+   ```
+
+3. Write the program. `JsonSerde.Configure` gives the SDK the [types that you list](native-aot.md#which-types-to-list).
+
+   ```csharp
+   using System.Text.Json;
+   using System.Text.Json.Serialization;
+   using Amazon.Lambda.APIGatewayEvents;
+   using Amazon.Lambda.RuntimeSupport;
+   using Amazon.Lambda.Serialization.SystemTextJson;
+   using Restate.Sdk;
+
+   JsonSerde.Configure(AppJsonContext.Default.Options);
+
+   await LambdaBootstrapBuilder
+       .Create<APIGatewayProxyRequest, APIGatewayProxyResponse>(
+           new Handler().FunctionHandler,
+           new SourceGeneratorLambdaJsonSerializer<LambdaJsonContext>())
+       .Build()
+       .RunAsync();
+
+   public class Handler : RestateLambdaHandler
+   {
+       public override void Register()
+       {
+           Bind<Greeter>();
+       }
+   }
+
+   [Service]
+   public class Greeter
+   {
+       [Handler]
+       public async Task<GreetReply> Greet(Context ctx, GreetRequest request)
+       {
+           var text = await ctx.Run("create greeting", () => $"Hello, {request.Name}!");
+           return new GreetReply(text);
+       }
+   }
+
+   public record GreetRequest(string Name);
+
+   public record GreetReply(string Text);
+
+   [JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
+   [JsonSerializable(typeof(GreetRequest))]
+   [JsonSerializable(typeof(GreetReply))]
+   internal partial class AppJsonContext : JsonSerializerContext;
+
+   [JsonSerializable(typeof(APIGatewayProxyRequest))]
+   [JsonSerializable(typeof(APIGatewayProxyResponse))]
+   internal partial class LambdaJsonContext : JsonSerializerContext;
+   ```
+
+4. Build it on the system that Lambda uses, Amazon Linux 2023.
+
+   ```bash
+   docker run --rm -v "${PWD}:/src" -w /src public.ecr.aws/sam/build-dotnet10 dotnet publish -c Release -o out
+   ```
+
+5. Create the Lambda function from `out/bootstrap`, with the runtime `provided.al2023` and the architecture of your computer. Then publish a version and register it as above.
