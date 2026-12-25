@@ -68,13 +68,16 @@ public sealed class RestateContainer : DockerContainer
     ///     <em>built</em> for that hostname to resolve — call
     ///     <c>TestcontainersSettings.ExposeHostPortsAsync</c> before constructing the
     ///     <see cref="RestateBuilder" />, or use <see cref="RestateTestHarness" /> which handles
-    ///     the ordering for you. Registration is retried until the endpoint responds; the
-    ///     deployment list is then polled (no blind sleeps) until the deployment appears.
+    ///     the ordering for you. The endpoint is registered once; the deployment list is then
+    ///     polled (no blind sleeps) until the deployment appears.
     /// </remarks>
     /// <param name="hostPort">The test-host port the SDK endpoint is listening on.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="ArgumentOutOfRangeException">
     ///     <paramref name="hostPort" /> is not a valid TCP port (1-65535).
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    ///     The server rejected the endpoint. The message holds the status and the server's answer.
     /// </exception>
     /// <exception cref="TimeoutException">The deployment was not registered within two minutes.</exception>
     public async Task RegisterDeploymentAsync(int hostPort, CancellationToken ct = default)
@@ -103,8 +106,7 @@ public sealed class RestateContainer : DockerContainer
     {
         // Disable the 100-second per-request default timeout: the overall registration cap is
         // enforced by the linked token, and a per-request abort would otherwise surface as an
-        // OperationCanceledException that escapes the retry loop and gets misreported as the
-        // full registration timeout.
+        // OperationCanceledException that gets misreported as the full registration timeout.
         using var http = new HttpClient
         {
             BaseAddress = GetAdminUri(),
@@ -113,30 +115,16 @@ public sealed class RestateContainer : DockerContainer
         var deploymentsUri = new Uri("/deployments", UriKind.Relative);
         var payload = new JsonObject { ["uri"] = $"http://host.testcontainers.internal:{hostPort}" }.ToJsonString();
 
-        // Retry registration until the admin API accepts it (the SDK endpoint must be
-        // reachable from inside the container for discovery to succeed).
-        string? deploymentId = null;
-        while (deploymentId is null)
-        {
-            ct.ThrowIfCancellationRequested();
-            try
-            {
-                using var content = new StringContent(payload, Encoding.UTF8, "application/json");
-                using var response = await http.PostAsync(deploymentsUri, content, ct).ConfigureAwait(false);
-                if (response.IsSuccessStatusCode)
-                {
-                    var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-                    deploymentId = JsonNode.Parse(body)?["id"]?.GetValue<string>();
-                }
-            }
-            catch (HttpRequestException)
-            {
-                // Admin API not reachable yet; retry below.
-            }
+        // The server calls the endpoint before it answers, and keeps trying while the endpoint is
+        // starting. So one request is enough, and a failure holds the reason.
+        using var content = new StringContent(payload, Encoding.UTF8, "application/json");
+        using var registration = await http.PostAsync(deploymentsUri, content, ct).ConfigureAwait(false);
+        var answer = await registration.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        if (!registration.IsSuccessStatusCode)
+            throw new InvalidOperationException(
+                $"Restate rejected the endpoint on host port {hostPort} with status {(int)registration.StatusCode}: {answer}");
 
-            if (deploymentId is null)
-                await Task.Delay(RegistrationPollInterval, ct).ConfigureAwait(false);
-        }
+        var deploymentId = JsonNode.Parse(answer)!["id"]!.GetValue<string>();
 
         // Poll the deployment list until the new deployment shows up.
         while (true)
