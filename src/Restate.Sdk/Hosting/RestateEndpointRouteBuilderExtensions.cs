@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Server.Kestrel.Core.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Restate.Sdk.Internal;
@@ -147,6 +148,13 @@ public static class RestateEndpointRouteBuilderExtensions
                     $"Supported: {ServiceProtocolVersionExtensions.SupportedContentTypes}");
                 return;
             }
+
+            // Restate keeps the request open while the handler works, and a journal can be larger than the
+            // server's default body limit. Either limit would abort the attempt, on every retry again.
+            if (context.Features.Get<IHttpMinRequestBodyDataRateFeature>() is { } dataRate)
+                dataRate.MinDataRate = null;
+            if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } bodySize)
+                bodySize.MaxRequestBodySize = null;
 
             context.Response.StatusCode = StatusCodes.Status200OK;
             context.Response.ContentType = protocolVersion.ToContentType();

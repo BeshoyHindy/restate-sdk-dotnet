@@ -426,7 +426,14 @@ throw new TerminalException("Order not found", 404);
 For applications that need full dependency injection:
 
 ```csharp
+using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Restate.Sdk.Hosting;
+
 var builder = WebApplication.CreateBuilder(args);
+
+// Restate connects with HTTP/2. Without TLS, Kestrel speaks it only on an endpoint set to Http2.
+builder.WebHost.ConfigureKestrel(kestrel =>
+    kestrel.ListenAnyIP(9080, listen => listen.Protocols = HttpProtocols.Http2));
 
 builder.Services.AddRestate(opts =>
 {
@@ -441,6 +448,9 @@ var app = builder.Build();
 app.MapRestate();
 await app.RunAsync();
 ```
+
+If the endpoint must stay on HTTP/1.1, register it with
+`restate deployments register --use-http1.1 http://localhost:9080`.
 
 ### Request Identity Verification
 

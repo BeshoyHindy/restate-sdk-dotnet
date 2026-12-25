@@ -168,15 +168,6 @@ public sealed class RestateHostBuilder
         {
             options.ListenAnyIP(_port, listenOptions => { listenOptions.Protocols = HttpProtocols.Http2; });
 
-            // Restate uses bidirectional streaming: the runtime sends the
-            // StartMessage then pauses while the SDK processes and sends commands.
-            // Kestrel's default MinRequestBodyDataRate would abort these pauses.
-            options.Limits.MinRequestBodyDataRate = null;
-
-            // Replay journals can be large for long-running workflows.
-            // Remove the default 30 MB limit to avoid truncation.
-            options.Limits.MaxRequestBodySize = null;
-
             // Increase HTTP/2 flow control windows for faster streaming throughput.
             options.Limits.Http2.InitialConnectionWindowSize = 1024 * 1024; // 1 MB
             options.Limits.Http2.InitialStreamWindowSize = 512 * 1024; // 512 KB
