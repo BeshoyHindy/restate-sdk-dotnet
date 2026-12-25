@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net.Http.Json;
@@ -42,6 +43,10 @@ public sealed class RestateClient : IDisposable
     ///     invocation — to its invocation id (restate-server 1.7 and newer).
     /// </summary>
     private const string LookupPath = "/restate/lookup";
+
+    /// <summary>The characters of an awakeable or signal id: URL-safe base64, with or without padding.</summary>
+    private static readonly SearchValues<char> s_signalIdCharacters =
+        SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_=");
 
     private static JsonSerializerOptions? s_reflectionJsonOptions;
     private readonly Uri? _adminAddress;
@@ -562,7 +567,10 @@ public sealed class RestateClient : IDisposable
     ///     </para>
     /// </summary>
     /// <exception cref="ArgumentNullException"><paramref name="signalId" /> is <see langword="null" />.</exception>
-    /// <exception cref="ArgumentException"><paramref name="signalId" /> is empty.</exception>
+    /// <exception cref="ArgumentException">
+    ///     <paramref name="signalId" /> is empty, or has a character other than a letter, a digit,
+    ///     <c>-</c>, <c>_</c> or <c>=</c>.
+    /// </exception>
     [RequiresUnreferencedCode(ReflectionJsonMessage)]
     [RequiresDynamicCode(ReflectionJsonMessage)]
     public async Task ResolveSignal<T>(string signalId, T value, CancellationToken ct = default)
@@ -582,7 +590,10 @@ public sealed class RestateClient : IDisposable
     /// <exception cref="ArgumentNullException">
     ///     <paramref name="signalId" /> or <paramref name="valueTypeInfo" /> is null.
     /// </exception>
-    /// <exception cref="ArgumentException"><paramref name="signalId" /> is empty.</exception>
+    /// <exception cref="ArgumentException">
+    ///     <paramref name="signalId" /> is empty, or has a character other than a letter, a digit,
+    ///     <c>-</c>, <c>_</c> or <c>=</c>.
+    /// </exception>
     public async Task ResolveSignal<T>(string signalId, T value, JsonTypeInfo<T> valueTypeInfo,
         CancellationToken ct = default)
     {
@@ -607,7 +618,10 @@ public sealed class RestateClient : IDisposable
     /// <exception cref="ArgumentNullException">
     ///     <paramref name="signalId" /> or <paramref name="reason" /> is <see langword="null" />.
     /// </exception>
-    /// <exception cref="ArgumentException"><paramref name="signalId" /> is empty.</exception>
+    /// <exception cref="ArgumentException">
+    ///     <paramref name="signalId" /> is empty, or has a character other than a letter, a digit,
+    ///     <c>-</c>, <c>_</c> or <c>=</c>.
+    /// </exception>
     public async Task RejectSignal(string signalId, string reason, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(signalId);
@@ -663,23 +677,41 @@ public sealed class RestateClient : IDisposable
     ///     The ingress route for completing a signal by id, which the server serves under
     ///     <c>/restate/awakeables</c> for both signal ids and legacy awakeable ids. The id is put in
     ///     the path verbatim: the ingress never url-decodes this segment, and ids minted by other
-    ///     SDKs end in base64 padding, which escaping would turn into <c>%3D</c>.
+    ///     SDKs end in base64 padding, which escaping would turn into <c>%3D</c>. An id with any
+    ///     character that real ids do not have is refused, because it could address another route.
     /// </summary>
     private static string SignalPath(string signalId, string verb)
     {
+        if (signalId.AsSpan().ContainsAnyExcept(s_signalIdCharacters))
+            throw new ArgumentException(
+                "A signal id contains only letters, digits, '-', '_' and '='.", nameof(signalId));
+
         return $"/restate/awakeables/{signalId}/{verb}";
     }
 
     /// <summary>The canonical route for attaching to an invocation by id.</summary>
     private static string AttachPath(string invocationId)
     {
-        return $"/restate/attach/{Uri.EscapeDataString(invocationId)}";
+        return $"/restate/attach/{EscapeSegment(invocationId, nameof(invocationId))}";
     }
 
     /// <summary>The canonical route for reading the output of an invocation by id.</summary>
     private static string OutputPath(string invocationId)
     {
-        return $"/restate/output/{Uri.EscapeDataString(invocationId)}";
+        return $"/restate/output/{EscapeSegment(invocationId, nameof(invocationId))}";
+    }
+
+    /// <summary>
+    ///     Escapes one segment of a path. Refuses <c>.</c> and <c>..</c>, which <see cref="Uri" />
+    ///     removes from a path even when they are escaped, so that the request would reach another route.
+    /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="value" /> is a dot segment.</exception>
+    internal static string EscapeSegment(string value, string paramName)
+    {
+        if (value is "." or "..")
+            throw new ArgumentException($"'{value}' cannot be part of a request path.", paramName);
+
+        return Uri.EscapeDataString(value);
     }
 
     /// <summary>
@@ -702,7 +734,7 @@ public sealed class RestateClient : IDisposable
                 "(the Restate admin API listens on port 9070 by default) and pass the options to the client.");
 
         var root = _adminAddress.GetLeftPart(UriPartial.Path).TrimEnd('/');
-        return new Uri($"{root}/invocations/{Uri.EscapeDataString(invocationId)}/cancel", UriKind.Absolute);
+        return new Uri($"{root}/invocations/{EscapeSegment(invocationId, nameof(invocationId))}/cancel", UriKind.Absolute);
     }
 
     [RequiresUnreferencedCode(ReflectionJsonMessage)]
@@ -1019,7 +1051,7 @@ public readonly record struct ServiceHandle
     ///     <para>
     ///         Every dynamic segment is escaped here, exactly once, so that a service, key,
     ///         handler or scope containing <c>/</c>, <c>?</c>, <c>#</c>, <c>%</c> or a space
-    ///         cannot address a different route.
+    ///         cannot address a different route. A segment that is <c>.</c> or <c>..</c> is refused.
     ///     </para>
     ///     <para>
     ///         A null <paramref name="scope" /> falls back to the scope bound on the client by
@@ -1031,12 +1063,14 @@ public readonly record struct ServiceHandle
     {
         scope ??= _client.BoundScope;
         var verb = send ? "send" : "call";
+        var service = RestateClient.EscapeSegment(_service, "serviceName");
+        var escapedHandler = RestateClient.EscapeSegment(handler, nameof(handler));
         var target = _key is not null
-            ? $"{Uri.EscapeDataString(_service)}/{Uri.EscapeDataString(_key)}/{Uri.EscapeDataString(handler)}"
-            : $"{Uri.EscapeDataString(_service)}/{Uri.EscapeDataString(handler)}";
+            ? $"{service}/{RestateClient.EscapeSegment(_key, "key")}/{escapedHandler}"
+            : $"{service}/{escapedHandler}";
 
         return scope is not null
-            ? $"/restate/scope/{Uri.EscapeDataString(scope)}/{verb}/{target}"
+            ? $"/restate/scope/{RestateClient.EscapeSegment(scope, nameof(scope))}/{verb}/{target}"
             : $"/restate/{verb}/{target}";
     }
 }

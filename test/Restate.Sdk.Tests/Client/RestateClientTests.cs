@@ -1498,6 +1498,65 @@ public class RestateClientTests
             handler.LastRequest!.RequestUri!.AbsoluteUri);
     }
 
+    [Theory]
+    [InlineData(".")]
+    [InlineData("..")]
+    public async Task DotSegments_ThrowWithoutSending(string segment)
+    {
+        var (client, handler) = CreateAdminCapableClient();
+
+        // A URL drops these segments even when they are escaped, so the request would reach another
+        // route: the key ".." would remove the service from the path.
+        ServiceHandle[] targets =
+        [
+            client.Service(segment),
+            client.VirtualObject("Counter", segment),
+            client.Workflow("Signup", segment),
+            client.WithScope(segment).Service("Greeter")
+        ];
+        foreach (var target in targets)
+        {
+            await Assert.ThrowsAsync<ArgumentException>(() => target.Call<string>("Greet"));
+            await Assert.ThrowsAsync<ArgumentException>(() => target.Send("Greet"));
+        }
+
+        var service = client.Service("Greeter");
+        await Assert.ThrowsAsync<ArgumentException>(() => service.Call<string>(segment));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.Send(segment));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => service.Call<string>("Greet", new GreetRequest("Ada"), CallOptions.WithScope(segment)));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => service.Send("Greet", new GreetRequest("Ada"), SendOptions.WithScope(segment)));
+
+        await Assert.ThrowsAsync<ArgumentException>(() => client.Attach<string>(segment));
+        await Assert.ThrowsAsync<ArgumentException>(() => client.GetOutput<string>(segment));
+        await Assert.ThrowsAsync<ArgumentException>(() => client.Cancel(segment));
+
+        Assert.Null(handler.LastRequest);
+    }
+
+    [Theory]
+    [InlineData("../call/Payments/Refund?x=")]
+    [InlineData("a/b")]
+    [InlineData("a?b")]
+    [InlineData("a#b")]
+    [InlineData("a\\b")]
+    [InlineData("%2E%2E")]
+    [InlineData("a b")]
+    [InlineData(".")]
+    [InlineData("..")]
+    public async Task SignalIds_ThatWouldChangeTheRoute_ThrowWithoutSending(string signalId)
+    {
+        var (client, handler) = CreateClient();
+
+        await Assert.ThrowsAsync<ArgumentException>(() => client.ResolveSignal(signalId, "value"));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => client.ResolveSignal(signalId, "value", ClientTestJsonContext.Default.String));
+        await Assert.ThrowsAsync<ArgumentException>(() => client.RejectSignal(signalId, "nope"));
+
+        Assert.Null(handler.LastRequest);
+    }
+
     [Fact]
     public async Task OrdinaryNames_AreNotRewrittenByEscaping()
     {

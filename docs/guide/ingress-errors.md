@@ -112,9 +112,12 @@ A response with no body at all, where the message describes the status instead:
 
 Not every failure the client raises is an ingress failure:
 
-- `ArgumentException` / `ArgumentNullException`, before any request is made, for an empty invocation
-  id, service name, handler name or signal id, and for a
-  [limit key without a scope](scope-and-limit-key.md).
+- `ArgumentException` / `ArgumentNullException`, before any request is made:
+  - for an empty invocation id, service name, handler name or signal id;
+  - for an invocation id, service name, handler name, key or scope that is `.` or `..`, and for a
+    signal id with a character other than a letter, a digit, `-`, `_` or `=`, because the request
+    would reach another route. An object with the key `.` or `..` can be called from a handler only;
+  - for a [limit key without a scope](scope-and-limit-key.md).
 - `InvalidOperationException` from `Cancel` when the client has no `AdminAddress` configured — the
   admin API is the only place cancellation lives, so the client refuses rather than sending a
   request no server version answers.

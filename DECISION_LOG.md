@@ -278,3 +278,17 @@ negotiation range and the single vendored proto; this entry amends only its last
 ## 23. Signal Ids Are Not Escaped in Ingress Paths (clarifies #21)
 
 **Decision:** Covered by entry 21; recorded separately so a search for "signal id" lands here. `ResolveSignal` and `RejectSignal` send the awakeable id as given, after only a null-or-empty check.
+
+## 24. The Ingress Client Refuses Ids and Names That Change the Route (amends #21 and #23)
+
+**Decision:** `ResolveSignal` and `RejectSignal` still send the id as given, but throw `ArgumentException` for an id with a character other than a letter, a digit, `-`, `_` or `=`. A service, key, handler, scope or invocation id that is exactly `.` or `..` throws too.
+
+**Context:** An id that comes from outside, for example through a webhook, went into the path unchecked. `ResolveSignal("../call/Payments/Refund?x=", ...)` called the `Refund` handler. Escaping does not help for `.` and `..`: `Uri` removes `%2E%2E` as well. With the scope `..` a call ran without its scope and limit.
+
+**Rationale:**
+- Signal and awakeable ids are URL-safe base64, so no real id is refused, and padded ids still arrive unescaped
+- A clear error before the request is safer than a call to another handler
+
+**Alternatives:**
+- Send the raw path with `UriCreationOptions.DangerousDisablePathAndQueryCanonicalization`: rejected; it reaches the key `..`, but a gateway that normalizes paths would still send the request elsewhere
+- Escape the signal id: rejected for the reason in #21
