@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 
 namespace Restate.Sdk.Internal.Serde;
@@ -8,7 +9,10 @@ namespace Restate.Sdk.Internal.Serde;
 /// <summary>What the SDK adds to the JSON options it is given.</summary>
 internal static class RestateJson
 {
-    /// <summary>A copy of <paramref name="options" /> that writes and reads the elements of value tuples.</summary>
+    /// <summary>
+    ///     A copy of <paramref name="options" /> that writes and reads the elements of value tuples,
+    ///     and has metadata for the types in <see cref="SdkJsonContext" /> when the options have none.
+    /// </summary>
     [UnconditionalSuppressMessage("Trimming", "IL2026",
         Justification = "Reached only with JsonSerializer.IsReflectionEnabledByDefault, which trimming turns off.")]
     [UnconditionalSuppressMessage("AOT", "IL3050",
@@ -16,10 +20,10 @@ internal static class RestateJson
     public static JsonSerializerOptions Build(JsonSerializerOptions options)
     {
         // System.Text.Json adds the reflection resolver by itself only while there is no other.
-        var resolver = options.TypeInfoResolver ??
-                       (JsonSerializer.IsReflectionEnabledByDefault ? new DefaultJsonTypeInfoResolver() : null);
-        if (resolver is null)
-            return options;
+        var resolver = JsonTypeInfoResolver.Combine(
+            options.TypeInfoResolver ??
+            (JsonSerializer.IsReflectionEnabledByDefault ? new DefaultJsonTypeInfoResolver() : null),
+            SdkJsonContext.Default);
 
         return new JsonSerializerOptions(options)
         {
@@ -62,3 +66,28 @@ internal static class RestateJson
         }
     }
 }
+
+/// <summary>
+///     The types the SDK stores itself, such as the time of <c>Now</c>, and the simple types a
+///     handler, a run or a state key usually has. A user's <see cref="JsonSerializerContext" /> need
+///     not list them.
+/// </summary>
+[JsonSerializable(typeof(string))]
+[JsonSerializable(typeof(string[]))]
+[JsonSerializable(typeof(byte[]))]
+[JsonSerializable(typeof(JsonElement))]
+[JsonSerializable(typeof(bool?))]
+[JsonSerializable(typeof(byte?))]
+[JsonSerializable(typeof(short?))]
+[JsonSerializable(typeof(int?))]
+[JsonSerializable(typeof(long?))]
+[JsonSerializable(typeof(float?))]
+[JsonSerializable(typeof(double?))]
+[JsonSerializable(typeof(decimal?))]
+[JsonSerializable(typeof(Guid?))]
+[JsonSerializable(typeof(DateTime?))]
+[JsonSerializable(typeof(DateTimeOffset?))]
+[JsonSerializable(typeof(DateOnly?))]
+[JsonSerializable(typeof(TimeOnly?))]
+[JsonSerializable(typeof(TimeSpan?))]
+internal sealed partial class SdkJsonContext : JsonSerializerContext;

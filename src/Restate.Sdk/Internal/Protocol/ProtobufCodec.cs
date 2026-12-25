@@ -1,8 +1,8 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using Google.Protobuf;
+using Restate.Sdk.Internal.Serde;
 using Gen = Restate.Sdk.Internal.Protocol.Generated;
 
 namespace Restate.Sdk.Internal.Protocol;
@@ -11,12 +11,6 @@ namespace Restate.Sdk.Internal.Protocol;
 ///     Adapter between Google.Protobuf generated classes and the SDK's internal types.
 ///     All protobuf encoding/decoding goes through this single class.
 /// </summary>
-[UnconditionalSuppressMessage("AOT",
-    "IL2026:RequiresUnreferencedCode",
-    Justification = "StateKeys JSON serialization uses string[] which is always safe for AOT.")]
-[UnconditionalSuppressMessage("AOT",
-    "IL3050:RequiresDynamicCode",
-    Justification = "StateKeys JSON serialization uses string[] which is always safe for AOT.")]
 [SkipLocalsInit]
 internal static class ProtobufCodec
 {
@@ -114,7 +108,8 @@ internal static class ProtobufCodec
                 var keys = new string[n.StateKeys.Keys.Count];
                 for (var i = 0; i < keys.Length; i++)
                     keys[i] = n.StateKeys.Keys[i].ToStringUtf8();
-                value = (ReadOnlyMemory<byte>)JsonSerializer.SerializeToUtf8Bytes(keys);
+                value = (ReadOnlyMemory<byte>)JsonSerializer.SerializeToUtf8Bytes(
+                    keys, SdkJsonContext.Default.StringArray);
                 break;
         }
 

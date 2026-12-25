@@ -514,13 +514,22 @@ For ahead-of-time compiled deployments with minimal startup time and memory foot
 `BuildAot` with the source-generated registration:
 
 ```csharp
+using System.Text.Json.Serialization;
+using Restate.Sdk.Generated;
 using Restate.Sdk.Hosting;
 
 await RestateHost.CreateBuilder()
-    .AddService<GreeterService>()
-    .BuildAot()       // Slim Kestrel host, no reflection
+    .BuildAot(services => services.AddRestateGenerated(AppJsonContext.Default))
     .RunAsync();
+
+[JsonSerializable(typeof(GreetRequest))]
+[JsonSerializable(typeof(GreetResponse))]
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+internal partial class AppJsonContext : JsonSerializerContext;
 ```
+
+List every type of your own that handlers take, return, store or send. The SDK brings the metadata
+for simple types such as `string`, `int`, `bool` and `DateTimeOffset`.
 
 Publish as a self-contained NativeAOT binary:
 
@@ -528,12 +537,11 @@ Publish as a self-contained NativeAOT binary:
 dotnet publish -c Release -r linux-x64
 ```
 
-The source generator emits `AddRestateGenerated()` which registers all service definitions
-and JSON serializer contexts without reflection. See the
+The source generator emits `AddRestateGenerated()`, which registers every service of the project
+without reflection. See the
 [NativeAotGreeter](samples/NativeAotGreeter) sample for a complete working example.
 
 > **Tip**: Set `<PublishAot>true</PublishAot>` in your `.csproj` to enable AOT compilation.
-> The SDK's source generator handles all trimming and serialization concerns automatically.
 
 ### Testing
 
