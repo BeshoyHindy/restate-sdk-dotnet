@@ -1,0 +1,56 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Restate.Sdk.Hosting;
+
+namespace Restate.Sdk.Tests.Endpoint;
+
+/// <summary>The defaults of the server that <see cref="RestateHostBuilder" /> builds.</summary>
+public class RestateHostTests
+{
+    private const string RequestLogCategory = "Microsoft.AspNetCore.Hosting.Diagnostics";
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Build_ByDefault_SilencesOnlyTheRequestLogOfAspNetCore(bool aot)
+    {
+        await using var app = Build(aot);
+
+        Assert.False(LogsInformation(app, RequestLogCategory));
+        Assert.True(LogsInformation(app, "Microsoft.Hosting.Lifetime"));
+        Assert.True(LogsInformation(app, "Restate.Invocation"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Build_RequestLogTurnedOnInConfiguration_ConfigurationWins(bool aot)
+    {
+        // An environment variable, because the builder offers no other way to pass configuration in.
+        const string variable = "Logging__LogLevel__Microsoft.AspNetCore";
+        Environment.SetEnvironmentVariable(variable, "Information");
+        try
+        {
+            await using var app = Build(aot);
+
+            Assert.True(LogsInformation(app, RequestLogCategory));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variable, null);
+        }
+    }
+
+    private static WebApplication Build(bool aot)
+    {
+        var builder = RestateHost.CreateBuilder();
+        return aot ? builder.BuildAot(services => services.AddRestateAot([])) : builder.Build();
+    }
+
+    private static bool LogsInformation(WebApplication app, string category)
+    {
+        return app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(category)
+            .IsEnabled(LogLevel.Information);
+    }
+}

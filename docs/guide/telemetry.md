@@ -182,6 +182,10 @@ chatter down without silencing your handlers:
 }
 ```
 
+`RestateHost` sets the category `Microsoft.AspNetCore` to `Warning`, because ASP.NET Core logs several
+lines for every request. To see them, set `"Microsoft.AspNetCore": "Information"` in the same place.
+With `AddRestate` and `MapRestate` your app's own settings apply.
+
 `ctx.Logger` needs an `ILoggerFactory`. Under ASP.NET Core one is always in the container; on
 Lambda, a handler that never calls `UseLoggerFactory` gets a no-op logger and the replay-aware
 wrapper is skipped altogether.
