@@ -284,7 +284,7 @@ internal sealed class DurableFuture<T> : IDurableFuture<T>, IArrivalOrderedFutur
         // again by the handler, observes the same value and the same failure every time. The
         // memo runs the decode once even when two first awaits race on different threads, so
         // both of them hand back the one object it produced.
-        return new ValueTask<T>(_decoded.Value);
+        return HandlerWait.Of(_decoded.Value);
     }
 
     private async Task<T> Decode()
@@ -348,7 +348,7 @@ internal sealed class VoidDurableFuture : IDurableFuture<bool>, IDurableFuture, 
     {
         // Nothing to decode, but the failure a delivery carries is built on every read, so the
         // outcome is kept here too: every await throws the same exception instance.
-        return new ValueTask<bool>(_decoded.Value);
+        return HandlerWait.Of(_decoded.Value);
     }
 
     private async Task<bool> Decode()
@@ -412,7 +412,7 @@ internal sealed class LazyRunFuture<T> : IDurableFuture<T>, IArrivalOrderedFutur
     {
         // Kept on the first await, so both combinators a future is handed to, and the handler
         // awaiting it afterwards, see the one object the side effect produced.
-        return new ValueTask<T>(_decoded.Value);
+        return HandlerWait.Of(_decoded.Value);
     }
 
     private async Task<T> Decode()
@@ -457,7 +457,7 @@ internal sealed class LazyTimerFuture : IDurableFuture, IArrivalOrderedFuture
     {
         // Nothing to decode, but the failure a delivery carries is built on every read, so the
         // outcome is kept here too: every await throws the same exception instance.
-        return new ValueTask<object?>(_decoded.Value);
+        return HandlerWait.Of(_decoded.Value);
     }
 
     private async Task<object?> Decode()
@@ -521,7 +521,7 @@ internal sealed class LazyNotificationFuture<T> : IDurableFuture<T>, IArrivalOrd
     public ValueTask<T> GetResult()
     {
         // Decoded on the first await and kept, as in DurableFuture<T>.
-        return new ValueTask<T>(_decoded.Value);
+        return HandlerWait.Of(_decoded.Value);
     }
 
     private async Task<T> Decode()
@@ -568,24 +568,13 @@ internal sealed class DeferredFutureValue<T> : IValueTaskSource<T>
 
     public ValueTaskSourceStatus GetStatus(short token)
     {
-        var awaited = _awaited.Value;
-        if (!awaited.IsCompleted) return ValueTaskSourceStatus.Pending;
-        if (awaited.IsCanceled) return ValueTaskSourceStatus.Canceled;
-        return awaited.IsFaulted ? ValueTaskSourceStatus.Faulted : ValueTaskSourceStatus.Succeeded;
+        return HandlerWait<T>.StatusOf(_awaited.Value);
     }
 
     public void OnCompleted(Action<object?> continuation, object? state, short token,
         ValueTaskSourceOnCompletedFlags flags)
     {
-        // Registered on the decode itself with the capture the awaiter asked for, so awaiting the
-        // value behaves exactly as awaiting the future it stands for.
-        var awaiter = _awaited.Value
-            .ConfigureAwait((flags & ValueTaskSourceOnCompletedFlags.UseSchedulingContext) != 0)
-            .GetAwaiter();
-        if ((flags & ValueTaskSourceOnCompletedFlags.FlowExecutionContext) != 0)
-            awaiter.OnCompleted(() => continuation(state));
-        else
-            awaiter.UnsafeOnCompleted(() => continuation(state));
+        HandlerWait<T>.ContinueWith(_awaited.Value, continuation, state, flags);
     }
 
     public T GetResult(short token)

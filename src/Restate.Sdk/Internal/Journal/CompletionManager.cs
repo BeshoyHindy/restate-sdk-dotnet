@@ -102,6 +102,7 @@ internal sealed class CompletionManager<TKey> where TKey : notnull
     // Shared with the other managers of the same invocation, so results delivered to different
     // managers (a call and an awakeable raced against each other) stay comparable.
     private readonly ArrivalClock _arrivals;
+    private readonly SuspensionNotice? _suspension;
 
     // Set once when the input stream closes. After that point no completion can ever
     // arrive, so every pending wait — and every wait registered afterwards — is
@@ -122,9 +123,11 @@ internal sealed class CompletionManager<TKey> where TKey : notnull
     ///     A manager given none numbers its own arrivals, which is enough when nothing compares
     ///     its waits with another manager's.
     /// </param>
-    public CompletionManager(ArrivalClock? arrivals = null)
+    /// <param name="suspension">What a wait that suspends records once its exception reaches the handler.</param>
+    public CompletionManager(ArrivalClock? arrivals = null, SuspensionNotice? suspension = null)
     {
         _arrivals = arrivals ?? new ArrivalClock();
+        _suspension = suspension;
     }
 
     public CompletionSource Register(TKey entryIndex)
@@ -379,9 +382,9 @@ internal sealed class CompletionManager<TKey> where TKey : notnull
         return tcs;
     }
 
-    private static void FailWithSuspension(TaskCompletionSource<CompletionResult> tcs)
+    private void FailWithSuspension(TaskCompletionSource<CompletionResult> tcs)
     {
-        if (tcs.TrySetException(new SuspensionException()))
+        if (tcs.TrySetException(new SuspensionException(_suspension)))
         {
             // Touch Exception to mark it observed: some poisoned slots are never awaited
             // (e.g. a call's invocation-id notification slot), and an unobserved faulted

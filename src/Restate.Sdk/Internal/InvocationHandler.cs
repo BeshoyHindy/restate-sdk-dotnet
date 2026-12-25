@@ -95,16 +95,17 @@ internal sealed class InvocationHandler
             var serviceInstance = service.Factory(serviceProvider);
             var result = await handler.Invoker(serviceInstance, context, input, handlerToken).ConfigureAwait(false);
 
-            // Defensive: never write Output/End after a SuspensionMessage or a journal mismatch.
-            // Catching Exception around durable awaits in user code is unsupported (same caveat
-            // as other SDKs) — if the SuspensionException or the JournalMismatchException was
-            // swallowed there, the recorded invocation state still wins.
-            if (sm.JournalMismatch is { } swallowedMismatch)
+            // Handler code may have swallowed the exception that decided the outcome of the attempt.
+            if (sm.JournalMismatch is not null)
             {
-                outcome = InvocationOutcome.Error;
-                await ReportJournalMismatchAsync(sm, swallowedMismatch, logger, activity).ConfigureAwait(false);
+                await ReportJournalMismatchAsync(sm, logger, activity).ConfigureAwait(false);
             }
-            else if (sm.State != InvocationState.Suspended)
+            else if (sm.ToldToSuspend)
+            {
+                outcome = InvocationOutcome.Suspended;
+                await SuspendAsync(sm, logger).ConfigureAwait(false);
+            }
+            else
             {
                 var output = result is not null
                     ? sm.SerializeObject(result)
@@ -114,17 +115,19 @@ internal sealed class InvocationHandler
 
                 Log.InvocationCompleted(logger, sm.InvocationId);
             }
-            else
-            {
-                outcome = InvocationOutcome.Suspended;
-            }
         }
-        catch (TerminalException) when (sm.JournalMismatch is { } swallowedMismatch)
+        catch (Exception) when (sm.JournalMismatch is not null)
         {
-            // The handler swallowed the mismatch and failed terminally in its place. The recorded
-            // mismatch still wins: an OutputCommand failure would end the invocation for good.
-            outcome = InvocationOutcome.Error;
-            await ReportJournalMismatchAsync(sm, swallowedMismatch, logger, activity).ConfigureAwait(false);
+            // First, because cleanup code may have thrown something else since. Retryable, not
+            // terminal: redeploying the code the journal was written by must recover the
+            // invocation, which an OutputCommand failure would forbid.
+            await ReportJournalMismatchAsync(sm, logger, activity).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (sm.ToldToSuspend || ex is SuspensionException)
+        {
+            // A wait that cannot end in this attempt threw, whatever became of its exception since.
+            outcome = InvocationOutcome.Suspended;
+            await SuspendAsync(sm, logger).ConfigureAwait(false);
         }
         catch (TerminalException ex)
         {
@@ -132,32 +135,6 @@ internal sealed class InvocationHandler
             Log.TerminalException(logger, sm.InvocationId, ex.Code);
             activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
             try { await sm.FailTerminalAsync(ex.Code, ex.Message, CancellationToken.None).ConfigureAwait(false); }
-            catch { /* Stream already broken — nothing more we can do */ }
-        }
-        catch (JournalMismatchException ex)
-        {
-            // Retryable, not terminal: the journal no longer matches the deployed handler code,
-            // and redeploying the code the journal was written by must recover the invocation —
-            // which an OutputCommand failure would forbid.
-            outcome = InvocationOutcome.Error;
-            await ReportJournalMismatchAsync(sm, ex, logger, activity).ConfigureAwait(false);
-        }
-        catch (SuspensionException)
-        {
-            outcome = InvocationOutcome.Suspended;
-            // The input stream closed while the handler awaited a durable result — suspend.
-            Log.InvocationSuspending(logger, sm.InvocationId);
-            try { await sm.SuspendAsync(CancellationToken.None).ConfigureAwait(false); }
-            catch { /* Stream already broken — nothing more we can do */ }
-        }
-        catch (OperationCanceledException) when (sm.InputClosed && !ct.IsCancellationRequested)
-        {
-            outcome = InvocationOutcome.Suspended;
-            // The poisoned durable wait surfaced wrapped as a cancellation (e.g. user code
-            // converted the SuspensionException). Input EOF means no completion can ever
-            // arrive, so this is still a suspension, not a failure.
-            Log.InvocationSuspending(logger, sm.InvocationId);
-            try { await sm.SuspendAsync(CancellationToken.None).ConfigureAwait(false); }
             catch { /* Stream already broken — nothing more we can do */ }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -234,8 +211,9 @@ internal sealed class InvocationHandler
     ///     deployment of the handler code that wrote it can still complete it.
     /// </summary>
     private static async Task ReportJournalMismatchAsync(
-        InvocationStateMachine sm, JournalMismatchException mismatch, ILogger logger, Activity? activity)
+        InvocationStateMachine sm, ILogger logger, Activity? activity)
     {
+        var mismatch = sm.JournalMismatch!;
         Log.JournalMismatch(logger, sm.InvocationId, mismatch.JournalIndex, mismatch.Message);
         activity?.SetStatus(ActivityStatusCode.Error, mismatch.Message);
 
@@ -249,6 +227,13 @@ internal sealed class InvocationHandler
         {
             /* Stream already broken — nothing more we can do */
         }
+    }
+
+    private static async Task SuspendAsync(InvocationStateMachine sm, ILogger logger)
+    {
+        Log.InvocationSuspending(logger, sm.InvocationId);
+        try { await sm.SuspendAsync(CancellationToken.None).ConfigureAwait(false); }
+        catch { /* Stream already broken — nothing more we can do */ }
     }
 
     private static Activity? StartActivity(

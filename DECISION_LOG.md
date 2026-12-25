@@ -315,3 +315,17 @@ negotiation range and the single vendored proto; this entry amends only its last
 
 **Alternatives:**
 - Use the cancel up on the first wait it fails, as the shared core does: this needs the order as well, and it changes which operations work in undo steps, so it is a decision of its own
+
+## 27. Cleanup Code Cannot Change a Suspended Attempt (amends #11)
+
+**Decision:** Once a wait that cannot end in this attempt has thrown into the handler, the attempt suspends, whatever the handler returns or throws afterwards. For the rest of the attempt every context operation throws the `SuspensionException` again: no closure runs and nothing is written. A poisoned future that nobody awaits does not count, so a handler that needs no more results still completes. After a journal mismatch operations throw as well, and the attempt reports the mismatch. A cancelled invocation is not suspended, so its undo steps run.
+
+**Context:** The unwind of #11 runs the `catch` and `finally` blocks of the handler. A `finally` released a lock before the work, a `catch (Exception)` returned its fallback as the final result or refunded a payment that went through later, and a state change in a `finally` was journaled at a place where no replay could find it.
+
+**Rationale:**
+- Handler code cannot be expected to know a control-flow exception of the SDK
+- The next attempt runs the same blocks again, once the work has really ended
+
+**Alternatives:**
+- Leave the handler parked and never unwind it: rejected, because each suspended invocation would keep its memory
+- Suspend as soon as the input closes: rejected, because the handler may need no further result
