@@ -48,7 +48,14 @@ internal static class RestateMetrics
     private static readonly Histogram<double> InvocationDuration = Meter.CreateHistogram<double>(
         "restate.sdk.invocation.duration",
         "s",
-        "Duration of invocation attempts in seconds, tagged by service, handler, and outcome.");
+        "Duration of invocation attempts in seconds, tagged by service, handler, and outcome.",
+        null,
+        new InstrumentAdvice<double>
+        {
+            // The limits OpenTelemetry's HTTP conventions use, and larger ones for long handlers.
+            HistogramBucketBoundaries =
+                [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10, 30, 60, 120, 300]
+        });
 
     private static readonly Histogram<long> ReplayedCommands = Meter.CreateHistogram<long>(
         "restate.sdk.journal.replayed_commands",

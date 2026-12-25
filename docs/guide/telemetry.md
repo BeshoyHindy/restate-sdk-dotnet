@@ -88,6 +88,9 @@ Three instruments are recorded once per invocation attempt — never per journal
 deliberately has no `outcome` tag: replay depth describes where an attempt started, not how it
 finished, and tagging it by outcome would make the histogram hard to aggregate.
 
+`restate.sdk.invocation.duration` advises buckets from 5 milliseconds to 5 minutes. The
+OpenTelemetry SDK uses them from version 1.10 on; to choose your own, add a view.
+
 `outcome` is one of:
 
 | Value | Meaning |
