@@ -1617,6 +1617,53 @@ public class RestateClientTests
         Assert.Null(handler.LastRequest);
     }
 
+    [Theory]
+    [InlineData("http://gateway/restate-ingress")]
+    [InlineData("http://gateway/restate-ingress/")]
+    public async Task IngressAddressWithAPathPrefix_KeepsThePrefixOnEveryRoute(string address)
+    {
+        var handler = new StubHandler();
+        using var http = new HttpClient(handler) { BaseAddress = new Uri(address) };
+        using var client = new RestateClient(http);
+        var service = client.Service("Greeter");
+        var typeInfo = ClientTestJsonContext.Default.GreetResponse;
+
+        await AssertRoute("call/Greeter/Greet", () => service.Call("Greet", typeInfo));
+        await AssertRoute("scope/tenant/call/Greeter/Greet",
+            () => client.WithScope("tenant").Service("Greeter").Call("Greet", typeInfo));
+        await AssertRoute("send/Greeter/Greet?delay=2000ms",
+            () => service.Send("Greet", delay: TimeSpan.FromSeconds(2)));
+        await AssertRoute("lookup", () => client.LookupWorkflow("Signup", "wf-1"));
+        await AssertRoute("attach/inv-1", () => client.Attach<GreetResponse>("inv-1"));
+        await AssertRoute("attach/inv-1", () => client.Attach("inv-1", typeInfo));
+        await AssertRoute("output/inv-1", () => client.GetOutput<GreetResponse>("inv-1"));
+        await AssertRoute("output/inv-1", () => client.GetOutput("inv-1", typeInfo));
+        await AssertRoute("awakeables/sign_1abc=/resolve", () => client.ResolveSignal("sign_1abc=", "v"));
+        await AssertRoute("awakeables/sign_1abc=/resolve",
+            () => client.ResolveSignal("sign_1abc=", "v", ClientTestJsonContext.Default.String));
+        await AssertRoute("awakeables/sign_1abc=/reject", () => client.RejectSignal("sign_1abc=", "nope"));
+
+        async Task AssertRoute(string route, Func<Task> operation)
+        {
+            handler.ResponseBody = """{"message":"ok","invocationId":"inv-1"}""";
+            await operation();
+            Assert.Equal($"http://gateway/restate-ingress/restate/{route}",
+                handler.LastRequest!.RequestUri!.AbsoluteUri);
+        }
+    }
+
+    [Fact]
+    public async Task HttpClientWithoutABaseAddress_ThrowsWithoutSending()
+    {
+        var handler = new StubHandler();
+        using var http = new HttpClient(handler);
+        using var client = new RestateClient(http);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => client.Service("Greeter").Call<string>("Greet"));
+
+        Assert.Null(handler.LastRequest);
+    }
+
     [Fact]
     public async Task OrdinaryNames_AreNotRewrittenByEscaping()
     {

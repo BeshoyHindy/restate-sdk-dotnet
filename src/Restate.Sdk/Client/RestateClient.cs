@@ -60,7 +60,9 @@ public sealed class RestateClient : IDisposable
     ///     Creates a new Restate ingress client pointing at the given base URL. It has no time limit:
     ///     a call or attach waits until the invocation ends or the caller's token is cancelled.
     /// </summary>
-    /// <param name="baseUrl">The Restate ingress URL (e.g., "http://localhost:8080").</param>
+    /// <param name="baseUrl">
+    ///     The Restate ingress URL (e.g., "http://localhost:8080"). A path on it is kept as a prefix.
+    /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="baseUrl" /> is <see langword="null" />.</exception>
     /// <exception cref="ArgumentException"><paramref name="baseUrl" /> is empty.</exception>
     /// <exception cref="UriFormatException"><paramref name="baseUrl" /> is not a valid URI.</exception>
@@ -72,7 +74,9 @@ public sealed class RestateClient : IDisposable
     ///     Creates a new Restate ingress client pointing at the given base URL. It has no time limit:
     ///     a call or attach waits until the invocation ends or the caller's token is cancelled.
     /// </summary>
-    /// <param name="baseUrl">The Restate ingress URL (e.g., "http://localhost:8080").</param>
+    /// <param name="baseUrl">
+    ///     The Restate ingress URL (e.g., "http://localhost:8080"). A path on it is kept as a prefix.
+    /// </param>
     /// <param name="options">Options controlling reflection-based JSON serialization.</param>
     /// <exception cref="ArgumentNullException">
     ///     <paramref name="baseUrl" /> or <paramref name="options" /> is <see langword="null" />.
@@ -87,7 +91,9 @@ public sealed class RestateClient : IDisposable
     ///     Creates a new Restate ingress client pointing at the given base URL. It has no time limit:
     ///     a call or attach waits until the invocation ends or the caller's token is cancelled.
     /// </summary>
-    /// <param name="baseUrl">The Restate ingress URI (e.g., <c>http://localhost:8080</c>).</param>
+    /// <param name="baseUrl">
+    ///     The Restate ingress URI (e.g., <c>http://localhost:8080</c>). A path on it is kept as a prefix.
+    /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="baseUrl" /> is <see langword="null" />.</exception>
     public RestateClient(Uri baseUrl)
     {
@@ -100,7 +106,9 @@ public sealed class RestateClient : IDisposable
     ///     Creates a new Restate ingress client pointing at the given base URL. It has no time limit:
     ///     a call or attach waits until the invocation ends or the caller's token is cancelled.
     /// </summary>
-    /// <param name="baseUrl">The Restate ingress URI (e.g., <c>http://localhost:8080</c>).</param>
+    /// <param name="baseUrl">
+    ///     The Restate ingress URI (e.g., <c>http://localhost:8080</c>). A path on it is kept as a prefix.
+    /// </param>
     /// <param name="options">Options controlling reflection-based JSON serialization.</param>
     /// <exception cref="ArgumentNullException">
     ///     <paramref name="baseUrl" /> or <paramref name="options" /> is <see langword="null" />.
@@ -121,7 +129,10 @@ public sealed class RestateClient : IDisposable
     ///     <see cref="HttpClient.Timeout" />, 100 seconds by default, also ends a call or attach that
     ///     waits for a longer invocation.
     /// </summary>
-    /// <param name="httpClient">The HTTP client to use; its <see cref="HttpClient.BaseAddress" /> must point at the ingress.</param>
+    /// <param name="httpClient">
+    ///     The HTTP client to use; its <see cref="HttpClient.BaseAddress" /> must point at the ingress. A
+    ///     path on it is kept as a prefix.
+    /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="httpClient" /> is <see langword="null" />.</exception>
     [ActivatorUtilitiesConstructor] // AddHttpClient<RestateClient>() cannot choose between two that take an HttpClient.
     public RestateClient(HttpClient httpClient)
@@ -137,7 +148,10 @@ public sealed class RestateClient : IDisposable
     ///     <see cref="HttpClient.Timeout" />, 100 seconds by default, also ends a call or attach that
     ///     waits for a longer invocation.
     /// </summary>
-    /// <param name="httpClient">The HTTP client to use; its <see cref="HttpClient.BaseAddress" /> must point at the ingress.</param>
+    /// <param name="httpClient">
+    ///     The HTTP client to use; its <see cref="HttpClient.BaseAddress" /> must point at the ingress. A
+    ///     path on it is kept as a prefix.
+    /// </param>
     /// <param name="options">Options controlling reflection-based JSON serialization.</param>
     /// <exception cref="ArgumentNullException">
     ///     <paramref name="httpClient" /> or <paramref name="options" /> is <see langword="null" />.
@@ -457,7 +471,7 @@ public sealed class RestateClient : IDisposable
     /// </summary>
     private async Task<InvocationHandle> LookupAsync(HttpContent content, CancellationToken ct)
     {
-        using var response = await _http.PostAsync(LookupPath, content, ct).ConfigureAwait(false);
+        using var response = await _http.PostAsync(IngressUri(LookupPath), content, ct).ConfigureAwait(false);
         await EnsureIngressSuccessAsync(response, ct).ConfigureAwait(false);
 
         var body = await response.Content
@@ -479,7 +493,7 @@ public sealed class RestateClient : IDisposable
     public async Task<TResponse> Attach<TResponse>(string invocationId, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(invocationId);
-        using var response = await _http.GetAsync(AttachPath(invocationId), ct)
+        using var response = await _http.GetAsync(AttachUri(invocationId), ct)
             .ConfigureAwait(false);
         await EnsureIngressSuccessAsync(response, ct).ConfigureAwait(false);
         return await ReadResultAsync<TResponse>(response, ct).ConfigureAwait(false);
@@ -498,7 +512,7 @@ public sealed class RestateClient : IDisposable
     {
         ArgumentException.ThrowIfNullOrEmpty(invocationId);
         ArgumentNullException.ThrowIfNull(responseTypeInfo);
-        using var response = await _http.GetAsync(AttachPath(invocationId), ct)
+        using var response = await _http.GetAsync(AttachUri(invocationId), ct)
             .ConfigureAwait(false);
         await EnsureIngressSuccessAsync(response, ct).ConfigureAwait(false);
         return await ReadResultAsync(response, responseTypeInfo, ct).ConfigureAwait(false);
@@ -514,7 +528,7 @@ public sealed class RestateClient : IDisposable
     public async Task<TResponse> GetOutput<TResponse>(string invocationId, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(invocationId);
-        using var response = await _http.GetAsync(OutputPath(invocationId), ct)
+        using var response = await _http.GetAsync(OutputUri(invocationId), ct)
             .ConfigureAwait(false);
         await EnsureIngressSuccessAsync(response, ct).ConfigureAwait(false);
         return await ReadResultAsync<TResponse>(response, ct).ConfigureAwait(false);
@@ -533,7 +547,7 @@ public sealed class RestateClient : IDisposable
     {
         ArgumentException.ThrowIfNullOrEmpty(invocationId);
         ArgumentNullException.ThrowIfNull(responseTypeInfo);
-        using var response = await _http.GetAsync(OutputPath(invocationId), ct)
+        using var response = await _http.GetAsync(OutputUri(invocationId), ct)
             .ConfigureAwait(false);
         await EnsureIngressSuccessAsync(response, ct).ConfigureAwait(false);
         return await ReadResultAsync(response, responseTypeInfo, ct).ConfigureAwait(false);
@@ -589,7 +603,7 @@ public sealed class RestateClient : IDisposable
     {
         ArgumentException.ThrowIfNullOrEmpty(signalId);
         using var content = JsonContent.Create(value, options: GetReflectionJsonOptions());
-        using var response = await _http.PostAsync(SignalPath(signalId, "resolve"), content, ct)
+        using var response = await _http.PostAsync(SignalUri(signalId, "resolve"), content, ct)
             .ConfigureAwait(false);
         await EnsureIngressSuccessAsync(response, ct).ConfigureAwait(false);
     }
@@ -612,7 +626,7 @@ public sealed class RestateClient : IDisposable
         ArgumentException.ThrowIfNullOrEmpty(signalId);
         ArgumentNullException.ThrowIfNull(valueTypeInfo);
         using var content = JsonContent.Create(value, valueTypeInfo);
-        using var response = await _http.PostAsync(SignalPath(signalId, "resolve"), content, ct)
+        using var response = await _http.PostAsync(SignalUri(signalId, "resolve"), content, ct)
             .ConfigureAwait(false);
         await EnsureIngressSuccessAsync(response, ct).ConfigureAwait(false);
     }
@@ -641,7 +655,7 @@ public sealed class RestateClient : IDisposable
 
         // The reject endpoint takes the reason as the raw body, not JSON.
         using var content = new StringContent(reason, Encoding.UTF8, "text/plain");
-        using var response = await _http.PostAsync(SignalPath(signalId, "reject"), content, ct)
+        using var response = await _http.PostAsync(SignalUri(signalId, "reject"), content, ct)
             .ConfigureAwait(false);
         await EnsureIngressSuccessAsync(response, ct).ConfigureAwait(false);
     }
@@ -692,25 +706,25 @@ public sealed class RestateClient : IDisposable
     ///     SDKs end in base64 padding, which escaping would turn into <c>%3D</c>. An id with any
     ///     character that real ids do not have is refused, because it could address another route.
     /// </summary>
-    private static string SignalPath(string signalId, string verb)
+    private Uri SignalUri(string signalId, string verb)
     {
         if (signalId.AsSpan().ContainsAnyExcept(s_signalIdCharacters))
             throw new ArgumentException(
                 "A signal id contains only letters, digits, '-', '_' and '='.", nameof(signalId));
 
-        return $"/restate/awakeables/{signalId}/{verb}";
+        return IngressUri($"/restate/awakeables/{signalId}/{verb}");
     }
 
     /// <summary>The canonical route for attaching to an invocation by id.</summary>
-    private static string AttachPath(string invocationId)
+    private Uri AttachUri(string invocationId)
     {
-        return $"/restate/attach/{EscapeSegment(invocationId, nameof(invocationId))}";
+        return IngressUri($"/restate/attach/{EscapeSegment(invocationId, nameof(invocationId))}");
     }
 
     /// <summary>The canonical route for reading the output of an invocation by id.</summary>
-    private static string OutputPath(string invocationId)
+    private Uri OutputUri(string invocationId)
     {
-        return $"/restate/output/{EscapeSegment(invocationId, nameof(invocationId))}";
+        return IngressUri($"/restate/output/{EscapeSegment(invocationId, nameof(invocationId))}");
     }
 
     /// <summary>
@@ -730,11 +744,6 @@ public sealed class RestateClient : IDisposable
     ///     The admin API route for cancelling an invocation by id. restate-server 1.7 and later
     ///     serve it as <c>PATCH /invocations/{id}/cancel</c>; the older
     ///     <c>DELETE /invocations/{id}?mode=cancel</c> is deprecated there.
-    ///     <para>
-    ///         The address is composed by hand rather than with <c>new Uri(baseUri, relative)</c>,
-    ///         which would drop the last segment of an admin address written without a trailing
-    ///         slash, silently addressing the wrong route behind a path-prefixed proxy.
-    ///     </para>
     /// </summary>
     /// <exception cref="InvalidOperationException">No admin address was configured.</exception>
     private Uri CancelUri(string invocationId)
@@ -745,8 +754,26 @@ public sealed class RestateClient : IDisposable
                 $"Set {nameof(RestateClientOptions)}.{nameof(RestateClientOptions.AdminAddress)} " +
                 "(the Restate admin API listens on port 9070 by default) and pass the options to the client.");
 
-        var root = _adminAddress.GetLeftPart(UriPartial.Path).TrimEnd('/');
-        return new Uri($"{root}/invocations/{EscapeSegment(invocationId, nameof(invocationId))}/cancel", UriKind.Absolute);
+        return Append(_adminAddress, $"/invocations/{EscapeSegment(invocationId, nameof(invocationId))}/cancel");
+    }
+
+    /// <summary>The address of an ingress route.</summary>
+    /// <exception cref="InvalidOperationException">The <see cref="HttpClient" /> has no base address.</exception>
+    private Uri IngressUri(string route)
+    {
+        return Append(_http.BaseAddress ?? throw new InvalidOperationException(
+            $"The {nameof(HttpClient)} has no {nameof(HttpClient.BaseAddress)}. Set it to the address of the Restate ingress."),
+            route);
+    }
+
+    /// <summary>
+    ///     Appends a route to an address, whose path is kept with or without a trailing slash.
+    ///     <c>new Uri(address, route)</c> would replace that path, and so address the wrong route
+    ///     behind a proxy that serves Restate under a path.
+    /// </summary>
+    private static Uri Append(Uri address, string route)
+    {
+        return new Uri(address.GetLeftPart(UriPartial.Path).TrimEnd('/') + route, UriKind.Absolute);
     }
 
     [RequiresUnreferencedCode(ReflectionJsonMessage)]
@@ -813,14 +840,14 @@ public sealed class RestateClient : IDisposable
     ///     already escaped — the "call" or "send" verb, and the scope, are part of it (see
     ///     <see cref="ServiceHandle" />), so nothing here escapes it again.
     /// </summary>
-    private static HttpRequestMessage CreateInvocationRequest(string path, TimeSpan? delay, string? idempotencyKey,
+    private HttpRequestMessage CreateInvocationRequest(string path, TimeSpan? delay, string? idempotencyKey,
         string? limitKey)
     {
         var url = delay.HasValue
             ? $"{path}?delay={delay.Value.TotalMilliseconds.ToString("F0", CultureInfo.InvariantCulture)}ms"
             : path;
 
-        var httpRequest = CreateRequest(HttpMethod.Post, new Uri(url, UriKind.Relative));
+        var httpRequest = CreateRequest(HttpMethod.Post, IngressUri(url));
         if (idempotencyKey is not null)
         {
             ValidateIdempotencyKey(idempotencyKey);
