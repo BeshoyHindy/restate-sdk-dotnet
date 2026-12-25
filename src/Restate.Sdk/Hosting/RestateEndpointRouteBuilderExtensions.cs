@@ -1,3 +1,4 @@
+using System.IO.Pipelines;
 using System.Reflection;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
@@ -33,6 +34,9 @@ public static class RestateEndpointRouteBuilderExtensions
         "application/vnd.restate.endpointmanifest.v2+json",
         "application/vnd.restate.endpointmanifest.v1+json",
     ];
+
+    // How long to wait for Restate to end a request after the response has ended.
+    private static readonly TimeSpan RequestEndTimeout = TimeSpan.FromSeconds(5);
 
     internal static string? NegotiateVersion(string? acceptHeader)
     {
@@ -186,7 +190,10 @@ public static class RestateEndpointRouteBuilderExtensions
                 // just let Kestrel close the HTTP/2 stream gracefully.
             }
 
+            // Restate ends its request when it sees the end of the response. Returning before that makes
+            // Kestrel reset the stream, and refuse new ones on a connection with too many resets.
             await context.Response.CompleteAsync();
+            await ReadRequestToEndAsync(context);
         });
 
         return endpoints;
@@ -212,6 +219,29 @@ public static class RestateEndpointRouteBuilderExtensions
             scheme.Count == 1 ? scheme[0] : null,
             token.Count == 1 ? token[0] : null,
             audience);
+    }
+
+    /// <summary>
+    ///     Discards what is left of the request, until it ends or <see cref="RequestEndTimeout" /> has passed.
+    /// </summary>
+    private static async Task ReadRequestToEndAsync(HttpContext context)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+        timeout.CancelAfter(RequestEndTimeout);
+
+        try
+        {
+            ReadResult result;
+            do
+            {
+                result = await context.Request.BodyReader.ReadAsync(timeout.Token);
+                context.Request.BodyReader.AdvanceTo(result.Buffer.End);
+            } while (!result.IsCompleted);
+        }
+        catch
+        {
+            // The request is broken or did not end in time. The response is complete either way.
+        }
     }
 
     /// <summary>

@@ -48,7 +48,8 @@ internal sealed class InvocationHandler
         var outcome = InvocationOutcome.Error;
         var logger = _invocationLogger;
         var jsonOptions = JsonSerde.SerializerOptions;
-        using var reader = new ProtocolReader(requestBodyReader);
+        // Not disposed: the request body belongs to the caller, which may still have to read it to its end.
+        var reader = new ProtocolReader(requestBodyReader);
         using var writer = new ProtocolWriter(responseBodyWriter);
 
         using var sm = new InvocationStateMachine(reader, writer, jsonOptions, logger, protocolVersion,
@@ -202,9 +203,8 @@ internal sealed class InvocationHandler
             // the remaining cleanup from executing AND propagate an exception to Kestrel.
             try { writer.Complete(); } catch { /* already completed or broken */ }
 
-            // Cancel and await the incoming reader task BEFORE completing the reader.
-            // This avoids a "Concurrent reads or writes are not supported" race between
-            // PipeReader.Complete() and ProcessIncomingMessagesAsync's pending ReadAsync().
+            // Cancel and await the incoming reader task: a pipe allows one read at a time, and the
+            // caller reads or completes the request body after this method returns.
             try { await incomingCts.CancelAsync().ConfigureAwait(false); } catch { /* ignore */ }
             if (incomingTask is not null)
                 try
@@ -222,8 +222,6 @@ internal sealed class InvocationHandler
                     // discard the completed response (on Lambda: turn success into a retry).
                     Log.IncomingReaderFailed(logger, ex, sm.InvocationId);
                 }
-
-            try { reader.Complete(); } catch { /* already completed or broken */ }
         }
     }
 
