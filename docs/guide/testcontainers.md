@@ -78,10 +78,10 @@ Register every Service, Virtual Object, and Workflow the class needs in the one 
 call — the builder passed to it is the same `RestateHostBuilder` used for production hosting, so
 `AddService`, `AddVirtualObject`, and `AddWorkflow` all apply.
 
-On a machine without Docker these tests will fail rather than skip. If your suite has to run in
-both places, gate them behind a custom `FactAttribute` that sets `Skip` when no Docker daemon
-answers, and gate the fixture's `InitializeAsync` on the same check — xUnit initializes class
-fixtures even when every test in the class is skipped.
+On a machine without Docker these tests fail with a `DockerUnavailableException` rather than skip.
+If your suite has to run in both places, gate them behind a custom `FactAttribute` that sets `Skip`
+when no Docker daemon answers, and gate the fixture's `InitializeAsync` on the same check — xUnit
+initializes class fixtures even when every test in the class is skipped.
 
 ## Options
 

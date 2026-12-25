@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using DotNet.Testcontainers.Builders;
 using Restate.Sdk.Client;
 using Xunit.Abstractions;
 
@@ -178,5 +180,22 @@ public sealed class RestateTestHarnessTests
 
         // Only the server's own answer names the service.
         Assert.Contains("restate_refused", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Start_without_docker_says_that_docker_is_missing()
+    {
+        // Program.Main starts the harness with no Docker endpoint.
+        using var process = Process.Start(new ProcessStartInfo("dotnet", [typeof(Program).Assembly.Location])
+        {
+            RedirectStandardOutput = true,
+            UseShellExecute = false,
+        })!;
+
+        var output = await process.StandardOutput.ReadToEndAsync();
+        _output.WriteLine(output);
+
+        Assert.Contains(nameof(DockerUnavailableException), output, StringComparison.Ordinal);
+        Assert.Contains("Docker is either not running or misconfigured", output, StringComparison.Ordinal);
     }
 }
