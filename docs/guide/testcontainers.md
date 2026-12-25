@@ -27,7 +27,7 @@ var reply = await harness.Client.Service("GreeterService").Call<string>("Greet",
 
 The harness exposes exactly two things: `Client`, an Ingress `RestateClient` pointing at the
 container, and `Container`, the running `RestateContainer`. Disposing it stops the Endpoint, then
-the container, and disposes the client.
+the container, and disposes the client. It does not wait for invocations that are still open.
 
 ## One container per test class
 

@@ -198,4 +198,22 @@ public sealed class RestateTestHarnessTests
         Assert.Contains(nameof(DockerUnavailableException), output, StringComparison.Ordinal);
         Assert.Contains("Docker is either not running or misconfigured", output, StringComparison.Ordinal);
     }
+
+    [DockerFact]
+    public async Task Dispose_does_not_wait_for_an_invocation_that_is_still_open()
+    {
+        var token = $"dispose-{Guid.NewGuid():N}";
+        var harness = await RestateTestHarness.StartAsync(b => b.AddService<HarnessBlockingService>());
+        await harness.Client
+            .Service(nameof(HarnessBlockingService))
+            .Send(nameof(HarnessBlockingService.Block), new BlockRequest(token));
+        await HarnessBlockingService.Started(token).WaitAsync(StartTimeout);
+
+        var stopwatch = Stopwatch.StartNew();
+        await harness.DisposeAsync();
+
+        // The host would give the open invocation 30 seconds.
+        _output.WriteLine($"Disposed after {stopwatch.Elapsed}");
+        Assert.InRange(stopwatch.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(15));
+    }
 }
