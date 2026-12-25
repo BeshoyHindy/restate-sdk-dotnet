@@ -2,11 +2,19 @@
 
 ## Prerequisites
 
-- `NUGET_API_KEY` repository secret configured
-  (Settings > Secrets and variables > Actions > New repository secret)
-- Get your API key from https://www.nuget.org/account/apikeys
-  - Scopes: Push new packages and package versions
-  - Glob pattern: `Restate.Sdk*`
+nuget.org must trust the publish workflow of this repository. There is no API key to store.
+The owner of the packages adds one policy at https://www.nuget.org/account/trustedpublishing:
+
+| Field | Value |
+|---|---|
+| Package Owner | `BeshoyHindy` |
+| CI/CD Provider | GitHub Actions |
+| Repository Owner | `BeshoyHindy` |
+| Repository | `restate-sdk-dotnet` |
+| Workflow File | `publish.yml` |
+| Environment | empty |
+| Scopes | Push new packages and package versions |
+| Glob pattern | `Restate.Sdk*` |
 
 ## Release Steps
 
@@ -50,6 +58,12 @@ Releases are automated with [release-please](https://github.com/googleapis/relea
 > ```bash
 > gh workflow run publish.yml --ref vX.Y.Z
 > ```
+>
+> To publish a tag with the workflow of `main`, for example after a fix to the workflow:
+>
+> ```bash
+> gh workflow run publish.yml --ref main -f tag=vX.Y.Z
+> ```
 
 ### Manual fallback
 
@@ -85,6 +99,7 @@ On a `v*` tag push, the `publish.yml` workflow will automatically:
    - Validate the tag version matches `Directory.Build.props`
    - Build, test, and pack
    - Verify the source generator is bundled in the package
+   - Log in to NuGet.org, in a job of its own that runs no code of this repository
    - Push packages to NuGet.org (Restate.Sdk, Restate.Sdk.Testing,
      Restate.Sdk.Lambda, Restate.Sdk.Testing.Containers)
    - Create a GitHub Release with artifacts
