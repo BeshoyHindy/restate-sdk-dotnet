@@ -114,6 +114,39 @@ public class SignupWorkflow
 public record SignupRequest(string Email, string Name);
 ```
 
+## Share code between handlers
+
+A helper method can take an interface in place of a context class. It then works in every handler whose context has that interface.
+
+```csharp
+using Restate.Sdk;
+
+public static class Steps
+{
+    public static async ValueTask<string> NewOrderNumber(this IContext ctx)
+    {
+        return await ctx.Run("create order number", () => $"order-{Guid.NewGuid():N}");
+    }
+
+    public static async ValueTask<int> Increase(this IObjectContext ctx, StateKey<int> counter)
+    {
+        var next = await ctx.Get(counter) + 1;
+        ctx.Set(counter, next);
+        return next;
+    }
+}
+```
+
+| Interface | Adds | Works in |
+|---|---|---|
+| `IContext` | Steps, calls, sends, waits | Every handler |
+| `ISharedObjectContext` | The key, reading state | Virtual objects and workflows |
+| `IObjectContext` | Writing state | `[Handler]` of a virtual object, `Run` of a workflow |
+| `ISharedWorkflowContext` | Reading, resolving and rejecting promises | Workflows |
+| `IWorkflowContext` | Waiting for a promise | `Run` of a workflow |
+
+The interfaces have no typed clients, combinators, `Random` or `Console`. A helper that needs one of these takes `Context`, the base class of every context.
+
 ## Options of a handler
 
 `[Handler]` and `[SharedHandler]` take these options. A duration is a `TimeSpan` in text form: `"00:05:00"` is five minutes, `"7.00:00:00"` is seven days.

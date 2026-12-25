@@ -98,7 +98,7 @@ from version 1.10 on. To choose other buckets, add a view.
 | `success` | The handler completed and its output was journaled |
 | `terminal_error` | The handler threw a `TerminalException` — Restate will not retry |
 | `error` | The attempt failed with a retryable error |
-| `cancelled` | The attempt was cancelled by the caller |
+| `cancelled` | The connection of the attempt closed, or the time of the Lambda function ran out. An invocation that somebody cancels ends as `terminal_error` |
 | `suspended` | The attempt suspended waiting on pending completions or Signals; the runtime resumes it later |
 
 A suspended attempt is normal, not a failure: a Workflow that sleeps for a day suspends, and the
@@ -110,9 +110,9 @@ on `outcome` of `error` rather than "anything that is not `success`".
 Every invocation attempt opens one span on the `Restate.Sdk` source, named `{Service}/{Handler}`
 with `ActivityKind.Server`. Its parent is the first of these that exists:
 
-1. The span that Restate opened for this attempt. Restate sends it in the `traceparent` header of
-   its request, or of the Lambda event, when its own tracing is on. If you also record the spans of
-   ASP.NET Core, its request span sits between the two.
+1. The span that Restate opened for this attempt. Restate sends it in the `traceparent` and
+   `tracestate` headers of its request, or of the Lambda event, when its own tracing is on. If you
+   also record the spans of ASP.NET Core, its request span sits between the two.
 2. The span of the program that started the invocation, from the `traceparent` header it sent to
    Restate.
 3. The current activity.

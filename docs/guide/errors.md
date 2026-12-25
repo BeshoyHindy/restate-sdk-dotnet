@@ -50,7 +50,7 @@ var page = await ctx.Run("load page", () => http.GetStringAsync("https://example
     });
 ```
 
-`MaxAttempts` counts the first try. Without `MaxAttempts` and `MaxDuration` the step is repeated for ever. `RetryPolicy.FixedAttempts(5)` sets the number only, and `RetryPolicy.None` allows one try.
+`MaxAttempts` counts the first try. Without `MaxAttempts` and `MaxDuration` the step is repeated for ever. If you set no delays, the first pause is 100 milliseconds, and each one is twice as long as the one before, up to 5 seconds. `RetryPolicy.FixedAttempts(5)` sets the number only, and `RetryPolicy.None` allows one try.
 
 A step that throws a `TerminalException` is never repeated.
 

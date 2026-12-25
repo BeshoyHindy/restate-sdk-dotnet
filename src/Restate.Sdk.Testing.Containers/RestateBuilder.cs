@@ -54,7 +54,7 @@ public sealed class RestateBuilder : ContainerBuilder<RestateBuilder, RestateCon
     /// <remarks>
     ///     The latest server release and the image tag it publishes are at
     ///     <see href="https://github.com/restatedev/restate/releases/latest" />, and
-    ///     <see href="https://restate.dev/get-restate/" /> names the same
+    ///     <see href="https://docs.restate.dev/installation" /> names the same
     ///     <c>docker.restate.dev/restatedev/restate</c> image.
     /// </remarks>
     public RestateBuilder(string image)

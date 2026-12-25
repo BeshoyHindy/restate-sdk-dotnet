@@ -50,6 +50,8 @@ A native program starts fast and needs no .NET runtime. It also has no reflectio
    dotnet publish -c Release
    ```
 
+   This needs the [native build tools](https://learn.microsoft.com/dotnet/core/deploying/native-aot/#prerequisites) and builds for the computer you are on. For another processor add `-r`, such as `-r linux-arm64`. For another operating system, [build on that system](https://learn.microsoft.com/dotnet/core/deploying/native-aot/cross-compile).
+
 `AddRestateGenerated` registers every public service in the project. `BuildAot` ignores services that you add with `AddService`.
 
 The [NativeAotGreeter sample](https://github.com/BeshoyHindy/restate-sdk-dotnet/tree/main/samples/NativeAotGreeter) is a complete project.

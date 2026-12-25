@@ -97,7 +97,7 @@ var promotion = await pricing.Service("PricingService").Call<QuoteReply>("Quote"
     CallOptions.WithScope("promotions"));
 ```
 
-The new client shares the `HttpClient` of the first one. Disposing it leaves the first one usable.
+The new client shares the `HttpClient` and the options of the first one, so `Cancel` works too. Disposing it leaves the first one usable.
 
 A lookup finds only invocations of its own scope, because the invocation id depends on the scope.
 Pass the scope, or use the client that has it:

@@ -2,3 +2,5 @@
   href: guide/
 - name: API Reference
   href: api/
+- name: GitHub
+  href: https://github.com/BeshoyHindy/restate-sdk-dotnet

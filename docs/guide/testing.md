@@ -77,6 +77,8 @@ There is one mock for each context.
 
 `MockContext` also has `SetupSignal`, `SetupSignalFailure` and `CurrentTime`, the value of `ctx.Now()`. A `Run` with a retry policy runs your code once.
 
+Each entry of `Calls` and `Sends` has the `Service`, `Key`, `Handler`, `Request`, `IdempotencyKey`, `Scope` and `LimitKey`. A send also has the `Delay`.
+
 ```csharp
 using Restate.Sdk;
 using Restate.Sdk.Testing;
@@ -116,7 +118,7 @@ public class Tally
 dotnet add package Restate.Sdk.Testing.Containers
 ```
 
-`RestateTestHarness.StartAsync` starts your services on a free port, starts Restate in Docker and registers the services. `Client` then calls them. A start takes seconds, so share one harness between the tests of a class. With xUnit v3:
+`RestateTestHarness.StartAsync` starts your services on a free port, starts Restate in Docker and registers the services. `Client` then calls them. The `builder` is the one of [`RestateHost`](hosting.md#restatehost): add all your services to it. A start takes seconds, so share one harness between the tests of a class. Any test framework works. With xUnit v3:
 
 ```csharp
 using Restate.Sdk.Testing.Containers;
@@ -151,15 +153,21 @@ public sealed class GreeterTests(RestateFixture fixture) : IClassFixture<Restate
 }
 ```
 
+Without Docker these tests fail, they do not skip. To leave them out on such a computer, put `[Trait("Category", "Docker")]` on the test class and filter:
+
+```shell
+dotnet test --filter "Category!=Docker"
+```
+
 In xUnit v2 the methods `InitializeAsync` and `DisposeAsync` return `Task`, and there is no `TestContext`.
 
 Disposing the harness does not wait for open invocations. It cuts them off.
 
-`Container` of the harness is the running server. `Client` cannot cancel an invocation, because it has no admin address. For that, create a client with the `AdminAddress` from `Container.GetAdminUri()`, as the [client page](client.md#cancel) shows.
+`harness.Container` is the running server, a `RestateContainer`: use it for its addresses and its logs. `Client` cannot cancel an invocation, because it has no admin address. For that, create a client with the `AdminAddress` from `Container.GetAdminUri()`, as the [client page](client.md#cancel) shows.
 
 `RestateTestHarnessOptions` has two settings:
 
-- `Image`: the server image. The default, `RestateBuilder.RestateImage`, is the version this package was tested with, and moves with its patch releases. Set a full version to keep it fixed.
+- `Image`: the server image. The default, `RestateBuilder.RestateImage`, is the version this package was tested with, and moves with its patch releases. Set a full version to keep it fixed, for example `docker.restate.dev/restatedev/restate:1.8.2`.
 - `StartupTimeout`: two minutes by default.
 
 If the start fails, `StartAsync` throws one of these:
@@ -213,4 +221,6 @@ public class ClockService(TimeProvider clock)
 
 `RegisterDeploymentAsync` waits until Restate knows the services, two minutes at most. If Restate refuses them, it throws an `InvalidOperationException` with the answer.
 
-`restate.GetAdminUri()` and `restate.GetIngressUri()` give the addresses of the server.
+`restate.GetAdminUri()` and `restate.GetIngressUri()` give the addresses of the server. Its ports are free ones on your computer.
+
+`RestateBuilder` is a [Testcontainers](https://dotnet.testcontainers.org/) builder, so the other settings of Testcontainers, such as networks, work too.

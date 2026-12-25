@@ -40,7 +40,10 @@ public interface IContext
     /// <summary>Request headers from the original invocation. Names are found without regard to case.</summary>
     IReadOnlyDictionary<string, string> Headers { get; }
 
-    /// <summary>Cancellation token that fires when the invocation is aborted.</summary>
+    /// <summary>
+    ///     Cancelled when the connection of this attempt closes, or shortly before the time of the
+    ///     Lambda function runs out. Cancelling the invocation does not cancel this token.
+    /// </summary>
     CancellationToken Aborted { get; }
 
     /// <summary>Executes an async side effect durably. The result is journaled and replayed on retries.</summary>
