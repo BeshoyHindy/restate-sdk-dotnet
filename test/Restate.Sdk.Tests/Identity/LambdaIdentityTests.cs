@@ -195,6 +195,22 @@ public class LambdaIdentityTests
     }
 
     [Fact]
+    public async Task Invoke_KeysConfigured_SignedForTheEndOfThePathRejected()
+    {
+        // The handler runs the first /invoke/{service}/{handler} of the path, so a token for a later
+        // one must not be accepted for it.
+        var handler = new SecuredHandler();
+
+        var response = await handler.FunctionHandler(
+            CreateSignedRequest(
+                "/invoke/GreeterService/Greet/invoke/GreeterService/SayHello",
+                audience: "/invoke/GreeterService/SayHello"),
+            new FakeLambdaContext());
+
+        Assert.Equal(401, response.StatusCode);
+    }
+
+    [Fact]
     public async Task Invoke_NoKeysConfigured_UnsignedBehavesAsBefore()
     {
         var handler = new OpenHandler();

@@ -95,7 +95,7 @@ are all rejected. The JWT then has to satisfy all of the following.
 - The Ed25519 signature verifies against that key.
 - The payload carries both `exp` and `nbf`, and they bracket the current time. There is no
   clock-skew allowance, so the Endpoint's clock has to track the Restate server's.
-- The payload's `aud` equals the request path (see below). A single-element array is accepted;
+- The payload's `aud` names the requested path (see below). A single-element array is accepted;
   a multi-element `aud` is not.
 
 Verification never throws: any malformed token is simply a failed verification.
@@ -110,24 +110,21 @@ missing one: `POST /invoke/Unknown/Handler` is a `401` when unsigned and a `404`
 Repeated identity headers are rejected too. Two `x-restate-signature-scheme` values are ambiguous,
 and the SDK refuses rather than picking one.
 
-## The audience is the full request path
+## The audience leaves out your prefix
 
-The `aud` claim is the path Restate dialled, and that is what the SDK compares against — including
-the ASP.NET Core `PathBase`. Mounting the Endpoint under a prefix does not change this; the token
-still has to be signed for the prefixed path.
+The `aud` claim is the path relative to the deployment URL: `/discover` or
+`/invoke/{service}/{handler}`. If you mount the Endpoint under a prefix, Restate does not sign the
+prefix, and the SDK does not expect it. This holds for `UsePathBase`, for `MapGroup`, and for a
+proxy that adds or removes a prefix.
 
 ```csharp
 var app = builder.Build();
-app.UsePathBase("/restate");
-app.UseRouting();
-app.MapRestate();
+app.MapGroup("/restate").MapRestate();
 await app.RunAsync();
 ```
 
-With that host, a signed discovery request has `aud` of `/restate/discover`, not `/discover`. If
-you register the deployment with Restate under the same prefix — which you must, for the requests
-to arrive at all — this lines up on its own. It only bites when a proxy in front of the Endpoint
-rewrites the path after Restate has signed it.
+Register that host as `http://<host>:<port>/restate`. A signed discovery request then goes to
+`/restate/discover` and has `aud` of `/discover`. A token for another handler is still rejected.
 
 On AWS Lambda the audience is the request path reported by API Gateway. Identity headers there are
 matched case-insensitively, because API Gateway's header casing varies.
@@ -148,6 +145,5 @@ compile-time switch to get wrong.
 | Symptom | Likely cause |
 |---------|--------------|
 | Every request is `401`, discovery included | Restate is not signing, or the Endpoint holds the wrong public key |
-| `401` only after adding a path prefix or a reverse proxy | The path Restate signed is not the path the Endpoint sees, so `aud` no longer matches |
 | Works for a while, then `401` | Endpoint and server clocks have drifted past the token's `exp` |
 | `ArgumentException` at startup | The key is malformed — check the `publickeyv1_` prefix and that the value was copied whole |

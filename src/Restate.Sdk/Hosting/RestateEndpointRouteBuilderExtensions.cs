@@ -84,7 +84,7 @@ public static class RestateEndpointRouteBuilderExtensions
         endpoints.MapGet("/discover", async context =>
         {
             // Identity verification runs before anything else touches the request.
-            if (identityVerifier is not null && !VerifyRequestIdentity(identityVerifier, context))
+            if (identityVerifier is not null && !VerifyRequestIdentity(identityVerifier, context, "/discover"))
             {
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 return;
@@ -106,15 +106,16 @@ public static class RestateEndpointRouteBuilderExtensions
 
         endpoints.MapPost("/invoke/{service}/{handlerName}", async context =>
         {
+            var serviceName = context.Request.RouteValues["service"]?.ToString();
+            var handlerName = context.Request.RouteValues["handlerName"]?.ToString();
+
             // Identity verification runs before anything else touches the request.
-            if (identityVerifier is not null && !VerifyRequestIdentity(identityVerifier, context))
+            if (identityVerifier is not null &&
+                !VerifyRequestIdentity(identityVerifier, context, $"/invoke/{serviceName}/{handlerName}"))
             {
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 return;
             }
-
-            var serviceName = context.Request.RouteValues["service"]?.ToString();
-            var handlerName = context.Request.RouteValues["handlerName"]?.ToString();
 
             if (string.IsNullOrEmpty(serviceName) || string.IsNullOrEmpty(handlerName))
             {
@@ -185,11 +186,12 @@ public static class RestateEndpointRouteBuilderExtensions
 
     /// <summary>
     ///     Verifies the request identity headers against the configured keys.
-    ///     The token audience must equal the full request path — the path base the endpoints are
-    ///     mapped under plus the path itself (for example <c>/restate/invoke/Greeter/Greet</c>),
-    ///     because that is the path Restate dialled and signed.
+    ///     Restate signs the path relative to the deployment URL, without the prefix the endpoints are
+    ///     mapped under. The audience comes from the route values, so a token is checked against
+    ///     exactly the handler that will run.
     /// </summary>
-    private static bool VerifyRequestIdentity(RequestIdentityVerifier verifier, HttpContext context)
+    private static bool VerifyRequestIdentity(
+        RequestIdentityVerifier verifier, HttpContext context, string audience)
     {
         var scheme = context.Request.Headers[RequestIdentityVerifier.SignatureSchemeHeader];
         var token = context.Request.Headers[RequestIdentityVerifier.JwtHeader];
@@ -198,13 +200,10 @@ public static class RestateEndpointRouteBuilderExtensions
         if (scheme.Count > 1 || token.Count > 1)
             return false;
 
-        // PathString.Add joins the two without doubling the separator.
-        var audience = context.Request.PathBase.Add(context.Request.Path);
-
         return verifier.Verify(
             scheme.Count == 1 ? scheme[0] : null,
             token.Count == 1 ? token[0] : null,
-            audience.Value ?? "");
+            audience);
     }
 
     /// <summary>
