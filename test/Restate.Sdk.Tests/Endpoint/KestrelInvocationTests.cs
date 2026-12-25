@@ -16,6 +16,15 @@ namespace Restate.Sdk.Tests.Endpoint;
 [Service]
 public class KestrelInvocationService
 {
+    internal static readonly TaskCompletionSource Aborted = new();
+
+    [Handler]
+    public Task ReportAborted(Context ctx)
+    {
+        ctx.Aborted.Register(Aborted.SetResult);
+        return Task.CompletedTask;
+    }
+
     [Handler]
     public async Task<string> Wait(Context ctx, int milliseconds)
     {
@@ -62,17 +71,63 @@ public class KestrelInvocationTests
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, other.StatusCode);
     }
 
-    private static async Task<WebApplication> StartAsync(Action<KestrelServerLimits> configureLimits)
+    // When the endpoint gives up a request that is still open, Kestrel resets its stream, so the client
+    // never ends it. Kestrel counts such a stream for 5 seconds more, and refuses every new stream on a
+    // connection that counts more than 200.
+    [Fact]
+    public async Task Invoke_ManyInvocationsOnOneConnection_NoneIsRefused()
+    {
+        await using var app = await StartAsync();
+        using var client = CreateClient(app);
+
+        var invocations = Enumerable.Range(0, 16).Select(async _ =>
+        {
+            for (var i = 0; i < 30; i++)
+                Assert.Equal(
+                    [MessageType.OutputCommand, MessageType.End],
+                    await InvokeAsync(client, "Length", "x"));
+        });
+
+        await Task.WhenAll(invocations);
+    }
+
+    [Fact]
+    public async Task Invoke_RequestThatNeverEnds_IsGivenUpAfterTheResponse()
+    {
+        var requestDone = new TaskCompletionSource();
+        await using var app = await StartAsync(onInvocationDone: requestDone.SetResult);
+        using var client = CreateClient(app);
+        using var content = new InvocationContent("", Task.Delay(Timeout.Infinite));
+
+        using var response = await client.PostAsync(
+            new Uri($"/invoke/{nameof(KestrelInvocationService)}/ReportAborted", UriKind.Relative), content);
+        var frames = ReadFrameTypes(await response.Content.ReadAsByteArrayAsync());
+
+        // The caller has its answer, and work the handler left behind knows that the attempt is over,
+        // while the endpoint still waits for the end of the request.
+        Assert.Equal([MessageType.OutputCommand, MessageType.End], frames);
+        await KestrelInvocationService.Aborted.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.False(requestDone.Task.IsCompleted);
+        await requestDone.Task.WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
+    private static async Task<WebApplication> StartAsync(
+        Action<KestrelServerLimits>? configureLimits = null, Action? onInvocationDone = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.ConfigureKestrel(options =>
         {
             options.Listen(IPAddress.Loopback, 0, listen => listen.Protocols = HttpProtocols.Http2);
-            configureLimits(options.Limits);
+            configureLimits?.Invoke(options.Limits);
         });
         builder.Services.AddRestate(options => options.AddService<KestrelInvocationService>());
 
         var app = builder.Build();
+        app.Use(async (context, next) =>
+        {
+            await next(context);
+            onInvocationDone?.Invoke();
+        });
         app.MapRestate();
         app.MapPost("/other", (HttpRequest request) => request.Body.CopyToAsync(Stream.Null));
         await app.StartAsync();
@@ -124,7 +179,11 @@ public class KestrelInvocationTests
         return types;
     }
 
-    /// <summary>The frames that start an invocation, then an open request until <paramref name="end" />.</summary>
+    /// <summary>
+    ///     The frames that start an invocation, then an open request until <paramref name="end" />. One
+    ///     more frame follows, because Restate can have one on the way when the handler finishes. If the
+    ///     stream was reset by then, sending it fails and the request never ends.
+    /// </summary>
     private sealed class InvocationContent : HttpContent
     {
         private readonly Task _end;
@@ -154,6 +213,12 @@ public class KestrelInvocationTests
             await stream.WriteAsync(_start);
             await stream.FlushAsync();
             await _end;
+            await Task.Delay(10); // The way from the endpoint to Restate and back.
+            WriteFrame(stream, MessageType.SignalNotification, new Gen.SignalNotificationMessage
+            {
+                Idx = 17,
+                Void = new Gen.Void()
+            });
         }
 
         protected override bool TryComputeLength(out long length)
