@@ -193,3 +193,72 @@ public class RestateOrders
     public Task CreateOrder(Context ctx) => Task.CompletedTask;
 }
 ```
+
+## RESTATE013
+
+Severity: Warning
+
+A method has `[Handler]` or `[SharedHandler]`, but it is not `public`, or it is in a base class of the service. The generator skips it, so a call to it gets error 404.
+
+Wrong: `[Handler] Task Health(Context ctx)`, which is private because C# methods are private by default. Make it `public`. For a method of a base class, add a handler with the same method name to the service that overrides or calls it. The warning stays while the service has no method of that name with `[Handler]` or `[SharedHandler]`. A base class that is a service itself gives no warning.
+
+```csharp
+using Restate.Sdk;
+
+public abstract class HealthBase
+{
+    public virtual Task<string> Health(Context ctx) => Task.FromResult("ok");
+}
+
+[Service]
+public class PaymentService : HealthBase
+{
+    [Handler]
+    public override Task<string> Health(Context ctx) => base.Health(ctx);
+}
+```
+
+## RESTATE014
+
+Severity: Warning
+
+A duration is in days, although it looks like hours or seconds. .NET reads a first number above 23 as days, and a number alone too: `"24:00:00"` is 24 days, and `"30"` is 30 days.
+
+Write days with a point: `"1.00:00:00"` is one day, which is 24 hours. Write seconds as `"00:00:30"`. A number alone gives no warning for a retention, because days are common there.
+
+```csharp
+using Restate.Sdk;
+
+[Service]
+public class ReportService
+{
+    [Handler(JournalRetention = "2.00:00:00")]
+    public Task Create(Context ctx) => Task.CompletedTask;
+}
+```
+
+## RESTATE015
+
+Severity: Warning
+
+A workflow has a second `[Handler]`, or its `Run` is a `[SharedHandler]`. Restate runs one `[Handler]` per key, so a second one gets error 409 after `Run`. A shared `Run` can run more than once per key.
+
+Use `[Handler]` for `Run`, and `[SharedHandler]` with a `SharedWorkflowContext` for every other handler.
+
+```csharp
+using Restate.Sdk;
+
+[Workflow]
+public class DeliveryWorkflow
+{
+    [Handler]
+    public Task Run(WorkflowContext ctx) => ctx.Promise<bool>("arrived").AsTask();
+
+    [SharedHandler]
+    public Task Arrive(SharedWorkflowContext ctx)
+    {
+        ctx.ResolvePromise("arrived", true);
+        return Task.CompletedTask;
+    }
+}
+```
