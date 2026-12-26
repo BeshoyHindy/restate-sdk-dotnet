@@ -145,6 +145,7 @@ These errors do not come from Restate, and have other types:
 | Scope | `.` or `..` |
 | Limit key | Not printable ASCII |
 | Idempotency key, also in a lookup | Empty, with spaces around it, or not printable ASCII |
+| Delay | Negative, or longer than until the end of the year 9999 |
 | Id of an awakeable | Empty, or with a character other than a letter, a digit, `-`, `_` or `=` |
 | Request, or value for an awakeable | `CallOptions`, `SendOptions` or a `CancellationToken` |
 

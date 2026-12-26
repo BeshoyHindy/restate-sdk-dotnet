@@ -79,6 +79,25 @@ public class MockContextCallOptionsTests
 
     #endregion
 
+    #region Delays
+
+    [Fact]
+    public async Task DelayThatEndsAfterTheYear9999_ThrowsAsInAHandler()
+    {
+        var ctx = new MockContext();
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () => await ctx.Sleep(TimeSpan.MaxValue));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ctx.Timer(TimeSpan.MaxValue));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            async () => await ctx.Send("Svc", "handler", delay: TimeSpan.MaxValue));
+        await ctx.Sleep(TimeSpan.FromDays(-1));
+
+        Assert.Empty(ctx.Sends);
+        Assert.Equal(TimeSpan.FromDays(-1), Assert.Single(ctx.Sleeps).Duration);
+    }
+
+    #endregion
+
     #region Keyed service calls
 
     [Fact]

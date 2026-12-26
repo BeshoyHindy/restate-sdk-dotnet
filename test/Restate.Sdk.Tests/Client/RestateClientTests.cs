@@ -116,6 +116,50 @@ public class RestateClientTests
         Assert.Equal("?delay=2000ms", handler.LastRequest!.RequestUri!.Query);
     }
 
+    public static TheoryData<TimeSpan> DelaysThatRestateRefuses =>
+    [
+        TimeSpan.FromTicks(-1),
+        TimeSpan.FromHours(-1),
+        TimeSpan.MinValue,
+        // Restate reads its clock a moment later, and would then have to start in the year 10000.
+        DateTimeOffset.MaxValue - DateTimeOffset.UtcNow,
+        TimeSpan.MaxValue
+    ];
+
+    [Theory]
+    [MemberData(nameof(DelaysThatRestateRefuses))]
+    public async Task Send_WithADelayThatRestateRefuses_ThrowsWithoutSending(TimeSpan delay)
+    {
+        var (client, handler) = CreateClient();
+        var service = client.Service("Greeter");
+        var request = new GreetRequest("Ada");
+        var requestTypeInfo = ClientTestJsonContext.Default.GreetRequest;
+        var options = SendOptions.AfterDelay(delay);
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.Send("Greet", request, delay));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.Send("Greet", request, options));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            () => service.Send("Greet", request, requestTypeInfo, delay));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            () => service.Send("Greet", request, requestTypeInfo, options));
+
+        Assert.Null(handler.LastRequest);
+    }
+
+    [Fact]
+    public async Task Send_WithADelayThatRestateTakes_IsSent()
+    {
+        var (client, handler) = CreateClient();
+        handler.ResponseBody = """{"invocationId":"inv-1"}""";
+        var lastDay = new DateTime(9999, 12, 31, 0, 0, 0, DateTimeKind.Utc) - DateTime.UtcNow;
+
+        foreach (var delay in new[] { TimeSpan.Zero, TimeSpan.FromDays(36_500), lastDay })
+        {
+            await client.Service("Greeter").Send("Greet", delay: delay);
+            Assert.Equal($"?delay={delay.TotalMilliseconds:F0}ms", handler.LastRequest!.RequestUri!.Query);
+        }
+    }
+
     [Fact]
     public async Task Send_TypeInfo_WithIdempotencyKey_SetsHeader()
     {

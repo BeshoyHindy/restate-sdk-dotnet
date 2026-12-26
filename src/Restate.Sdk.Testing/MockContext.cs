@@ -335,6 +335,7 @@ public sealed class MockContext : Context
     {
         FlowControl.Validate(options.Scope, options.LimitKey, nameof(options));
         MisplacedArgument.ValidateHandlerRequest(request, "Send", key);
+        DelayEnd.ValidateHandlerDelay(options.Delay);
         _sends.Add(new RecordedSend(service, key, handler, request, options.Delay, options.IdempotencyKey)
         {
             Scope = options.Scope,
@@ -395,6 +396,7 @@ public sealed class MockContext : Context
     /// <inheritdoc />
     public override ValueTask Sleep(TimeSpan duration)
     {
+        DelayEnd.ValidateHandlerDelay(duration);
         _sleeps.Add(new RecordedSleep(duration));
         return ValueTask.CompletedTask;
     }
@@ -524,6 +526,7 @@ public sealed class MockContext : Context
     /// <inheritdoc />
     public override IDurableFuture Timer(TimeSpan duration)
     {
+        DelayEnd.ValidateHandlerDelay(duration);
         return new CompletedVoidFuture();
     }
 
