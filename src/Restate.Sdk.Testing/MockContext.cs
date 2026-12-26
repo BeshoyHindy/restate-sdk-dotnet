@@ -353,7 +353,8 @@ public sealed class MockContext : Context
         if (_callFailures.TryGetValue(lookupKey, out var failure))
             return new ValueTask<TResponse>(Task.FromException<TResponse>(failure).Observed());
         if (_callResults.TryGetValue(lookupKey, out var result))
-            return new ValueTask<TResponse>((TResponse)result!);
+            return new ValueTask<TResponse>(
+                MockValue.Read<TResponse>(result, $"The result of '{lookupKey}' was prepared"));
         return new ValueTask<TResponse>(default(TResponse)!);
     }
 
@@ -456,7 +457,7 @@ public sealed class MockContext : Context
     {
         var id = $"mock-awakeable-{Interlocked.Increment(ref _invocationCounter)}";
         var value = _awakeableResults.Count > 0
-            ? (T)_awakeableResults.Dequeue()!
+            ? MockValue.Read<T>(_awakeableResults.Dequeue(), "The awakeable was prepared")
             : default!;
         return new Awakeable<T>
         {
@@ -475,7 +476,9 @@ public sealed class MockContext : Context
         if (_signalFailures.TryGetValue(name, out var failure))
             return new EagerFuture<T>(Task.FromException<T>(failure));
 
-        return new CompletedFuture<T>(_signalResults.TryGetValue(name, out var result) ? (T)result! : default!);
+        return new CompletedFuture<T>(_signalResults.TryGetValue(name, out var result)
+            ? MockValue.Read<T>(result, $"The signal '{name}' was prepared")
+            : default!);
     }
 
     /// <inheritdoc />
@@ -486,7 +489,7 @@ public sealed class MockContext : Context
         // Indices start at the first user index and advance by one, so a test can assert the
         // index the handler published and resolve the signal with it.
         var future = new CompletedFuture<T>(_unnamedSignalResults.Count > 0
-            ? (T)_unnamedSignalResults.Dequeue()!
+            ? MockValue.Read<T>(_unnamedSignalResults.Dequeue(), "The unnamed signal was prepared")
             : default!);
         return new SignalHandle<T>(_nextSignalIndex++, future);
     }

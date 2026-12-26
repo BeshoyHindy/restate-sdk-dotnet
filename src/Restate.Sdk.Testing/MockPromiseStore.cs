@@ -29,7 +29,7 @@ internal sealed class MockPromiseStore
 
     public T? GetPromiseValue<T>(string name)
     {
-        return _resolved.TryGetValue(name, out var val) ? (T?)val : default;
+        return _resolved.TryGetValue(name, out var val) ? Read<T?>(name, val) : default;
     }
 
     public string? GetPromiseRejection(string name)
@@ -37,10 +37,15 @@ internal sealed class MockPromiseStore
         return _rejected.GetValueOrDefault(name);
     }
 
+    private static T Read<T>(string name, object? value)
+    {
+        return MockValue.Read<T>(value, $"The promise '{name}' was prepared or resolved");
+    }
+
     public ValueTask<T> Promise<T>(string name)
     {
         if (_resolved.TryGetValue(name, out var value))
-            return new ValueTask<T>((T)value!);
+            return new ValueTask<T>(Read<T>(name, value));
         if (_rejected.TryGetValue(name, out var reason))
             return new ValueTask<T>(Task.FromException<T>(new TerminalException(reason)).Observed());
 
@@ -50,7 +55,7 @@ internal sealed class MockPromiseStore
             _pending[name] = tcs;
         }
 
-        return new ValueTask<T>(tcs.Task.ContinueWith(static t =>
+        return new ValueTask<T>(tcs.Task.ContinueWith(t =>
         {
             if (t.IsFaulted)
             {
@@ -58,15 +63,13 @@ internal sealed class MockPromiseStore
                 ExceptionDispatchInfo.Capture(inner).Throw();
             }
 
-            return (T)t.Result!;
+            return Read<T>(name, t.Result);
         }, TaskScheduler.Default).Observed());
     }
 
     public ValueTask<T?> PeekPromise<T>(string name)
     {
-        if (_resolved.TryGetValue(name, out var value))
-            return new ValueTask<T?>((T?)value);
-        return new ValueTask<T?>(default(T));
+        return new ValueTask<T?>(GetPromiseValue<T>(name));
     }
 
     public void ResolvePromise<T>(string name, T payload)
