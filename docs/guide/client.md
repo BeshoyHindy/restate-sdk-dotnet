@@ -143,6 +143,7 @@ These errors do not come from Restate, and have other types:
 |---|---|
 | Name of a service or handler, key, invocation id | Empty, `.` or `..` |
 | Scope | `.` or `..` |
+| Limit key | Not printable ASCII |
 | Idempotency key, also in a lookup | Empty, with spaces around it, or not printable ASCII |
 | Id of an awakeable | Empty, or with a character other than a letter, a digit, `-`, `_` or `=` |
 

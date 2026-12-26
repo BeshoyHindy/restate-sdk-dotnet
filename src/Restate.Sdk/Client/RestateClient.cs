@@ -873,7 +873,12 @@ public sealed class RestateClient : IDisposable
         }
 
         if (limitKey is not null)
+        {
+            // HttpClient would report this as an HttpRequestException, which callers take for a lost connection.
+            if (limitKey.AsSpan().ContainsAnyExceptInRange(' ', '~'))
+                throw new ArgumentException("A limit key must be printable ASCII.", nameof(limitKey));
             httpRequest.Headers.Add(LimitKeyHeader, limitKey);
+        }
 
         return httpRequest;
     }
