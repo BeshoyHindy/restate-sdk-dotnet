@@ -159,6 +159,43 @@ public class RestateClientTests
         Assert.Null(handler.LastRequest);
     }
 
+    [Theory]
+    [InlineData("üser")]
+    [InlineData("a\nb")]
+    [InlineData("a\tb")]
+    public async Task LimitKey_ThatAHeaderCannotCarry_ThrowsWithoutSending(string key)
+    {
+        var (client, handler) = CreateClient();
+        var service = client.Service("Greeter");
+        var request = new GreetRequest("Ada");
+        var requestTypeInfo = ClientTestJsonContext.Default.GreetRequest;
+        var responseTypeInfo = ClientTestJsonContext.Default.GreetResponse;
+        var call = CallOptions.WithScope("tenant", key);
+        var send = SendOptions.WithScope("tenant", key);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => service.Call<GreetResponse>("Greet", request, call));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => service.Call("Greet", request, requestTypeInfo, responseTypeInfo, call));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.Call("Greet", responseTypeInfo, call));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.Send("Greet", request, send));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.Send("Greet", request, requestTypeInfo, send));
+
+        Assert.Null(handler.LastRequest);
+    }
+
+    /// <summary>The scope is a part of the address, which escapes what a header cannot carry.</summary>
+    [Fact]
+    public async Task Scope_ThatIsNotAscii_IsSentEscaped()
+    {
+        var (client, handler) = CreateClient();
+        handler.ResponseBody = """{"message":"hello Ada"}""";
+
+        await client.Service("Greeter").Call<GreetResponse>(
+            "Greet", new GreetRequest("Ada"), CallOptions.WithScope("üser\n"));
+
+        Assert.Equal("/restate/scope/%C3%BCser%0A/call/Greeter/Greet", handler.LastRequest!.RequestUri!.AbsolutePath);
+    }
+
     [Fact]
     public async Task IdempotencyKey_WithAnyPrintableAscii_IsSentUnchanged()
     {
