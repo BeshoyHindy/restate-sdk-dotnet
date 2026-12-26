@@ -34,14 +34,14 @@ public class MockContextRunRetryPolicyTests
     }
 
     [Fact]
-    public async Task RunAsync_WithRetryPolicy_PropagatesException()
+    public async Task RunAsync_WithoutAnEndOfRetries_PropagatesException()
     {
         var ctx = new MockContext();
         Func<Task<int>> action = () =>
             Task.FromException<int>(new InvalidOperationException("boom"));
 
         await Assert.ThrowsAsync<InvalidOperationException>(
-            async () => await ctx.Run("fail-run", action, RetryPolicy.FixedAttempts(3))
+            async () => await ctx.Run("fail-run", action, RetryPolicy.Default)
         );
     }
 
@@ -114,6 +114,123 @@ public class MockContextRunRetryPolicyTests
         var result = await ctx.Run("retry-sync-run", action, RetryPolicy.FixedAttempts(3));
 
         Assert.Equal(99, result);
+    }
+
+    #endregion
+
+    #region A policy that is used up
+
+    public static TheoryData<Context> Mocks()
+    {
+        return
+        [
+            new MockContext(), new MockObjectContext(), new MockSharedObjectContext(), new MockWorkflowContext(),
+            new MockSharedWorkflowContext()
+        ];
+    }
+
+    [Theory]
+    [MemberData(nameof(Mocks))]
+    public async Task Run_WhenThePolicyIsUsedUp_ThrowsTheTerminalExceptionOfAnInvocation(Context ctx)
+    {
+        var policy = RetryPolicy.FixedAttempts(3);
+        var tries = 0;
+        Func<Task<int>> withResult = async () =>
+        {
+            tries++;
+            await Task.Yield();
+            throw new HttpRequestException("booking down");
+        };
+        Func<Task> withoutResult = () =>
+        {
+            tries++;
+            throw new HttpRequestException("booking down");
+        };
+        Func<int> synchronous = () =>
+        {
+            tries++;
+            throw new HttpRequestException("booking down");
+        };
+
+        TerminalException[] errors =
+        [
+            await Assert.ThrowsAsync<TerminalException>(async () => await ctx.Run("book", withResult, policy)),
+            await Assert.ThrowsAsync<TerminalException>(async () => await ctx.Run("book", withoutResult, policy)),
+            await Assert.ThrowsAsync<TerminalException>(async () => await ctx.Run("book", synchronous, policy))
+        ];
+
+        Assert.Equal(9, tries);
+        Assert.All(errors, error =>
+        {
+            Assert.Equal("Run 'book' failed after 3 attempt(s): booking down", error.Message);
+            Assert.Equal(500, error.Code);
+        });
+    }
+
+    [Fact]
+    public async Task Run_WithRetryPolicyNone_TriesOnce()
+    {
+        var ctx = new MockContext();
+        Func<int> action = () => throw new HttpRequestException("booking down");
+
+        var error = await Assert.ThrowsAsync<TerminalException>(
+            async () => await ctx.Run("book", action, RetryPolicy.None));
+
+        Assert.Equal("Run 'book' failed after 1 attempt(s): booking down", error.Message);
+    }
+
+    [Fact]
+    public async Task Run_CountsThePausesItSkipsForMaxDuration()
+    {
+        var ctx = new MockContext();
+        var tries = 0;
+        Func<int> action = () =>
+        {
+            tries++;
+            throw new HttpRequestException("booking down");
+        };
+
+        // An invocation tries at 0, 1, 3, 7 and 15 minutes.
+        var policy = new RetryPolicy
+        {
+            InitialDelay = TimeSpan.FromMinutes(1),
+            MaxDelay = TimeSpan.FromHours(1),
+            MaxDuration = TimeSpan.FromMinutes(10)
+        };
+        var run = ctx.Run("book", action, policy).AsTask();
+
+        await Assert.ThrowsAsync<TerminalException>(() => run.WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.Equal(5, tries);
+    }
+
+    [Fact]
+    public async Task Run_StopsTryingWhenTheActionSucceeds()
+    {
+        var ctx = new MockContext();
+        var tries = 0;
+        Func<int> action = () => ++tries < 3 ? throw new HttpRequestException("booking down") : 42;
+
+        Assert.Equal(42, await ctx.Run("book", action, RetryPolicy.FixedAttempts(5)));
+        Assert.Equal(3, tries);
+    }
+
+    [Fact]
+    public async Task Run_DoesNotRepeatATerminalException()
+    {
+        var ctx = new MockContext();
+        var expected = new TerminalException("sold out", 409);
+        var tries = 0;
+        Func<int> action = () =>
+        {
+            tries++;
+            throw expected;
+        };
+
+        var error = await Assert.ThrowsAsync<TerminalException>(
+            async () => await ctx.Run("book", action, RetryPolicy.FixedAttempts(5)));
+
+        Assert.Same(expected, error);
+        Assert.Equal(1, tries);
     }
 
     #endregion
