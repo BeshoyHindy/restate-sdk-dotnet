@@ -48,9 +48,8 @@ app.MapRestate();
 await app.RunAsync();
 ```
 
-Keep `AddAspNetCoreInstrumentation()`. Without it you get no spans for an invocation that neither
-Restate nor the caller traces. `EnableOperationActivities` is optional: see
-[Per-operation activities](#per-operation-activities).
+Two lines are optional. `AddAspNetCoreInstrumentation()` adds a span for each HTTP request of Restate.
+`EnableOperationActivities` adds spans for the [operations](#per-operation-activities) of a handler.
 
 ### RestateHost
 
@@ -160,8 +159,8 @@ with `ActivityKind.Server`. Its parent is the first of these that exists:
    also record the spans of ASP.NET Core, its request span sits between the two.
 2. The span of the program that started the invocation, from the `traceparent` header it sent to
    Restate.
-3. The span that is current when the attempt starts, for example the one of ASP.NET Core if you
-   record it.
+3. The span that is current when the attempt starts, if you record it. That can be the one of ASP.NET
+   Core.
 
 Without a parent, the span starts a trace of its own.
 
@@ -181,9 +180,10 @@ in the Restate documentation shows. Otherwise each called handler starts a new t
 | `restate.replayed` | At completion — `true` when the attempt resumed an existing journal |
 
 The span status is set to `Error` when the attempt ends in a `TerminalException`, a protocol
-error, or an unhandled exception. Attempts that end as `suspended` or `cancelled` leave the
-status unset — neither is a failure of the handler. An invocation that somebody cancels normally
-ends in a `TerminalException` with code 409, so its span has the status `Error`.
+error, or an unhandled exception. The span then also has the exception as an event. Attempts that end
+as `suspended` or `cancelled` leave the status unset — neither is a failure of the handler. An
+invocation that somebody cancels normally ends in a `TerminalException` with code 409, so its span has
+the status `Error`.
 
 ## Per-operation activities
 
@@ -201,6 +201,10 @@ Two things stay true even when the option is on. Activities are still only creat
 listener is attached to the `Restate.Sdk` source, and replayed operations never start one — no
 user code runs during replay, so a span there would time the journal read rather than the work.
 A `restate.call` span covers the call's asynchronous completion, not just the moment it was sent.
+
+A `restate.run` span covers all tries of its step. If the step fails, the span has the status `Error` and
+the exception as an event. A step that a later attempt runs again has no span there: only the span of
+that attempt shows the failure. `ctx.RunAsync`, `ctx.CallFuture` and `ctx.Timer` have no span at all.
 
 ## Logging
 
@@ -242,9 +246,9 @@ chatter down without silencing your handlers:
 }
 ```
 
-To follow one invocation, filter by its id. Each entry has it as `InvocationId` in its scope, but the
-console and OpenTelemetry leave scopes out by default. For the console, turn them on in
-`appsettings.json`. Both settings are needed, and `json` works in place of `simple`:
+To follow one invocation, filter by its id. Each entry has `InvocationId`, `Service` and `Handler` in
+its scope, but the console and OpenTelemetry leave scopes out by default. For the console, turn them
+on in `appsettings.json`. Both settings are needed, and `json` works in place of `simple`:
 
 ```json
 {
@@ -261,8 +265,16 @@ For OpenTelemetry, use `builder.Logging.AddOpenTelemetry(logs => logs.IncludeSco
 
 Do not log errors in `catch (Exception)`. When an invocation suspends, the wait throws a
 `SuspensionException`, and you would log an error although nothing failed. The SDK logs each exception
-that ends an attempt itself, with its stack trace, under `Restate.Invocation`. For a `TerminalException`
-it logs the id and the code only, so log that one yourself if you need more: `catch (TerminalException error)`.
+that ends an attempt itself, with its stack trace, the service and the handler, under `Restate.Invocation`.
+It also logs these warnings there:
+
+| Event id | What happened | What to do |
+|----------|---------------|------------|
+| 9 | The connection to Restate was lost, so Restate does not get the result of the attempt | If it repeats, a step probably runs longer than the [`InactivityTimeout` and the `AbortTimeout`](service-types.md#options-of-a-handler) together. Raise the `AbortTimeout` or make the step shorter. Once can also mean that Restate was restarted, that somebody killed or paused the invocation, or that this service was stopped before a step had ended. |
+| 12 | Restate sent a message that the SDK cannot read | Check that nothing between Restate and the service changes the request, such as a proxy |
+| 18 | The last try of a step failed, and its `RetryPolicy` allows no more | Read the exception in the entry |
+| 19 | The AWS Lambda function ran out of time | If it repeats, raise the timeout of the function |
+| 110 | A step with a `RetryPolicy` failed and runs again. The first 10 failed tries are warnings, then one a minute. The level `Debug` shows them all. | Read the exception in the entry |
 
 ASP.NET Core also logs several lines for each request. `RestateHost` hides them: it sets the category
 `Microsoft.AspNetCore` to `Warning`. To see them, set `"Microsoft.AspNetCore": "Information"` in the
