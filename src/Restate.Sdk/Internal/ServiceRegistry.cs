@@ -33,9 +33,7 @@ internal sealed class ServiceRegistry
     public static ServiceDefinition GetDefinition(Type serviceType)
     {
         return ServiceDefinitionRegistry.TryGet(serviceType)
-               ?? throw new InvalidOperationException(
-                   $"No generated service definition for '{serviceType.Name}'. " +
-                   "Ensure the Restate source generator is enabled.");
+               ?? throw ServiceDefinitionRegistry.NoGeneratedCode(serviceType);
     }
 
     public void Register(ServiceDefinition service)
