@@ -160,7 +160,10 @@ with `ActivityKind.Server`. Its parent is the first of these that exists:
    also record the spans of ASP.NET Core, its request span sits between the two.
 2. The span of the program that started the invocation, from the `traceparent` header it sent to
    Restate.
-3. The current activity.
+3. The span that is current when the attempt starts, for example the one of ASP.NET Core if you
+   record it.
+
+Without a parent, the span starts a trace of its own.
 
 **To get one trace for a handler and the handlers it calls, turn on tracing in Restate**: set
 `RESTATE_TRACING_ENDPOINT` on the server, as [Tracing](https://docs.restate.dev/server/monitoring/tracing)

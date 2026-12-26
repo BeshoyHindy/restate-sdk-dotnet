@@ -280,10 +280,20 @@ internal sealed class InvocationHandler
         if (!ActivitySource.HasListeners())
             return null;
 
+        var parent = FindParentContext(headers, traceParent, traceState);
+        var current = Activity.Current;
+        // Without another parent the span would go under the current activity. ASP.NET Core makes one for its
+        // own log lines, which is not sampled, and then the default sampler of OpenTelemetry drops the span.
+        // An activity without a source that somebody records stays the parent.
+        var startsTrace = parent == default && current is { Source.Name.Length: 0, Recorded: false };
+        if (startsTrace)
+            Activity.Current = null;
+
         var activity = ActivitySource.StartActivity(
-            handler.GetActivityDisplayName(service.Name),
-            ActivityKind.Server,
-            FindParentContext(headers, traceParent, traceState));
+            handler.GetActivityDisplayName(service.Name), ActivityKind.Server, parent);
+
+        if (activity is null && startsTrace)
+            Activity.Current = current;
 
         if (activity is not null)
         {
@@ -301,7 +311,7 @@ internal sealed class InvocationHandler
     /// <summary>
     ///     The parent of the invocation's span: the attempt, whose context the server sends with the
     ///     request when it traces, and otherwise the original caller, whose headers are stored with the
-    ///     input. The default value, when neither sent one, leaves the span under the current activity.
+    ///     input. The default value when neither sent one.
     /// </summary>
     private static ActivityContext FindParentContext(
         IReadOnlyDictionary<string, string> headers, string? traceParent, string? traceState)
