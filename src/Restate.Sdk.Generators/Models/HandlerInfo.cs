@@ -16,7 +16,10 @@ internal sealed class HandlerInfo : IEquatable<HandlerInfo>
         long? idempotencyRetentionMs = null,
         long? journalRetentionMs = null,
         bool ingressPrivate = false,
-        bool inputCanBeNull = false)
+        bool inputCanBeNull = false,
+        bool inputHasDefault = false,
+        bool inputIsValueType = false,
+        string? cancellationTokenName = null)
     {
         Name = name;
         MethodName = methodName;
@@ -32,6 +35,9 @@ internal sealed class HandlerInfo : IEquatable<HandlerInfo>
         JournalRetentionMs = journalRetentionMs;
         IngressPrivate = ingressPrivate;
         InputCanBeNull = inputCanBeNull;
+        InputHasDefault = inputHasDefault;
+        InputIsValueType = inputIsValueType;
+        CancellationTokenName = cancellationTokenName;
     }
 
     public string Name { get; }
@@ -48,6 +54,12 @@ internal sealed class HandlerInfo : IEquatable<HandlerInfo>
     public long? JournalRetentionMs { get; }
     public bool IngressPrivate { get; }
     public bool InputCanBeNull { get; }
+    public bool InputHasDefault { get; }
+    public bool InputIsValueType { get; }
+    public string? CancellationTokenName { get; }
+
+    /// <summary>The handler can run without a value: it gets null, or the default value of its parameter.</summary>
+    public bool InputIsOptional => InputCanBeNull || InputHasDefault;
 
     public bool Equals(HandlerInfo? other)
     {
@@ -65,7 +77,10 @@ internal sealed class HandlerInfo : IEquatable<HandlerInfo>
                && IdempotencyRetentionMs == other.IdempotencyRetentionMs
                && JournalRetentionMs == other.JournalRetentionMs
                && IngressPrivate == other.IngressPrivate
-               && InputCanBeNull == other.InputCanBeNull;
+               && InputCanBeNull == other.InputCanBeNull
+               && InputHasDefault == other.InputHasDefault
+               && InputIsValueType == other.InputIsValueType
+               && CancellationTokenName == other.CancellationTokenName;
     }
 
     public override bool Equals(object? obj)
@@ -93,6 +108,9 @@ internal sealed class HandlerInfo : IEquatable<HandlerInfo>
             hash = hash * 31 + (JournalRetentionMs?.GetHashCode() ?? 0);
             hash = hash * 31 + IngressPrivate.GetHashCode();
             hash = hash * 31 + InputCanBeNull.GetHashCode();
+            hash = hash * 31 + InputHasDefault.GetHashCode();
+            hash = hash * 31 + InputIsValueType.GetHashCode();
+            hash = hash * 31 + (CancellationTokenName?.GetHashCode() ?? 0);
             return hash;
         }
 #else
@@ -111,6 +129,9 @@ internal sealed class HandlerInfo : IEquatable<HandlerInfo>
         hash.Add(JournalRetentionMs);
         hash.Add(IngressPrivate);
         hash.Add(InputCanBeNull);
+        hash.Add(InputHasDefault);
+        hash.Add(InputIsValueType);
+        hash.Add(CancellationTokenName);
         return hash.ToHashCode();
 #endif
     }

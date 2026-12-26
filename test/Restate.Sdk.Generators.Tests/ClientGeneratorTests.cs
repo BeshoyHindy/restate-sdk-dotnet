@@ -1019,4 +1019,130 @@ public class ClientGeneratorTests
         Assert.Contains("_context.Send(\"GreeterService\", \"Greet\", (object?)request, _options ?? default);",
             generated);
     }
+
+    /// <summary>
+    ///     A client accepts null for a nullable input. A class that implements its interface, such as a fake in a
+    ///     test, gets no new warning, whether it declares the input as nullable or not.
+    /// </summary>
+    [Fact]
+    public void Client_AcceptsNullForANullableInput_WithoutWarnings()
+    {
+        var source = """
+                     #nullable enable
+                     using Restate.Sdk;
+                     using System.Collections.Generic;
+                     using System.Threading.Tasks;
+
+                     namespace TestApp;
+
+                     [Service]
+                     public class FinderService
+                     {
+                         [Handler]
+                         public Task<string> Find(Context ctx, string? name) => Task.FromResult("a");
+
+                         [Handler]
+                         public Task Store(Context ctx, List<string?>? names) => Task.CompletedTask;
+
+                         [Handler]
+                         public Task<string> Count(Context ctx, int? number) => Task.FromResult("a");
+
+                         [Handler]
+                         public async Task Call(Context ctx, string? name)
+                         {
+                             var client = ctx.ServiceClient<IFinderServiceClient>();
+                             await client.FindAsync(null);
+                             await client.FindAsync(name, CallOptions.WithIdempotencyKey("a"));
+                             await client.FindFuture(name).GetResult();
+                             await client.StoreAsync(new List<string>());
+                             await client.StoreAsync(new List<string?>());
+                             await client.CountAsync(null);
+                             await ctx.ServiceSendClient<IFinderServiceSendClient>().FindSend(name);
+                         }
+                     }
+
+                     public class OldFake : IFinderServiceSendClient
+                     {
+                         public ValueTask<InvocationHandle> FindSend(string request) => default;
+                         public ValueTask<InvocationHandle> StoreSend(List<string> request) => default;
+                         public ValueTask<InvocationHandle> CountSend(int? request) => default;
+                         public ValueTask<InvocationHandle> CallSend(string request) => default;
+                     }
+
+                     public class NewFake : IFinderServiceSendClient
+                     {
+                         public ValueTask<InvocationHandle> FindSend(string? request) => default;
+                         public ValueTask<InvocationHandle> StoreSend(List<string?>? request) => default;
+                         public ValueTask<InvocationHandle> CountSend(int? request) => default;
+                         public ValueTask<InvocationHandle> CallSend(string? request) => default;
+                     }
+                     """;
+
+        var (_, output, _) = GeneratorTestHelper.RunGenerator(source);
+
+        Assert.Empty(output.GetDiagnostics().Where(d => d.Severity >= DiagnosticSeverity.Warning).Select(d => d.ToString()));
+    }
+
+    /// <summary>A call without the argument would run the other method, so such a handler needs a value.</summary>
+    [Fact]
+    public void DefaultValue_IsNotUsed_WhenAnotherMethodHasTheSameName()
+    {
+        var source = """
+                     using Restate.Sdk;
+                     using System.Threading.Tasks;
+
+                     namespace TestApp;
+
+                     public class GreeterBase
+                     {
+                         public virtual Task<string> Wave(Context ctx, int times = 1) => Task.FromResult("a");
+                     }
+
+                     [Service]
+                     public class GreeterService : GreeterBase
+                     {
+                         [Handler]
+                         public Task<string> Greet(Context ctx, string name = "World") => Task.FromResult(name);
+
+                         public void Greet(Context ctx) { }
+
+                         [Handler]
+                         public override Task<string> Wave(Context ctx, int times = 2) => Task.FromResult("b");
+                     }
+                     """;
+
+        var (driver, output, _) = GeneratorTestHelper.RunGenerator(source);
+
+        GeneratorTestHelper.AssertGeneratedCodeCompiles(output);
+        var definitions = GeneratorTestHelper.GetGeneratedSource(driver, "ServiceDefinitions.g.cs");
+        Assert.Contains("typeof(int).ReadOptional", definitions, StringComparison.Ordinal);
+        Assert.DoesNotContain("typeof(string).ReadOptional", definitions, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Client_StillWarnsAboutNullForAnInputThatIsNotNullable()
+    {
+        var source = """
+                     #nullable enable
+                     using Restate.Sdk;
+                     using System.Threading.Tasks;
+
+                     namespace TestApp;
+
+                     [Service]
+                     public class FinderService
+                     {
+                         [Handler]
+                         public Task<string> Optional(Context ctx, string? name) => Task.FromResult("a");
+
+                         [Handler]
+                         public async Task<string> Find(Context ctx, string name) =>
+                             await ctx.ServiceClient<IFinderServiceClient>().FindAsync(null);
+                     }
+                     """;
+
+        var (_, output, _) = GeneratorTestHelper.RunGenerator(source);
+
+        Assert.Equal("CS8625", Assert.Single(output.GetDiagnostics(), d => d.Severity >= DiagnosticSeverity.Warning).Id);
+    }
 }
