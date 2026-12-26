@@ -17,20 +17,30 @@ internal static class IngressHttpClient
     /// <summary>
     ///     Creates a handler that renews its connections, to follow a DNS change, and that notices
     ///     when the server of a waiting call is gone. A call in progress keeps its connection.
+    ///     A host that does not answer fails after <paramref name="connectTimeoutMs" />, with the same
+    ///     exception as one that refuses. <see cref="SocketsHttpHandler.ConnectTimeout" /> would throw a
+    ///     <see cref="TaskCanceledException" />, which callers take for their own token.
     /// </summary>
-    internal static SocketsHttpHandler CreateHandler()
+    internal static SocketsHttpHandler CreateHandler(int connectTimeoutMs = 10_000)
     {
         return new SocketsHttpHandler
         {
             PooledConnectionLifetime = TimeSpan.FromMinutes(2),
-            ConnectCallback = static async (context, ct) =>
+            ConnectCallback = async (context, ct) =>
             {
+                using var timeout = new CancellationTokenSource(connectTimeoutMs);
+                using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
                 var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
                 try
                 {
                     EnableKeepAlive(socket);
-                    await socket.ConnectAsync(context.DnsEndPoint, ct).ConfigureAwait(false);
+                    await socket.ConnectAsync(context.DnsEndPoint, either.Token).ConfigureAwait(false);
                     return new NetworkStream(socket, ownsSocket: true);
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    socket.Dispose();
+                    throw new SocketException((int)SocketError.TimedOut);
                 }
                 catch
                 {

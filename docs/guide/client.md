@@ -133,7 +133,7 @@ A typical answer for a service that is not registered:
 
 These errors do not come from Restate, and have other types:
 
-- `HttpRequestException`: the client could not connect, or the connection broke before the answer. In the second case the invocation may have started, so repeat the call only if it has an idempotency key.
+- `HttpRequestException`: the client could not connect, or the connection broke before the answer. It tries to connect for 10 seconds, unless you use your own `HttpClient`. If the connection broke, the invocation may have started, so repeat the call only if it has an idempotency key.
 - `TaskCanceledException`: your token was cancelled, or the time limit of your own `HttpClient` has passed. It is not an `HttpRequestException`, so catch it separately.
 - `JsonException`: the result is not JSON, or does not fit the type you asked for.
 - `InvalidOperationException`: `Cancel` without an `AdminAddress`, or an `HttpClient` without a `BaseAddress`.
