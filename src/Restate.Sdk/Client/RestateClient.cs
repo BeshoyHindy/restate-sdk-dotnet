@@ -61,6 +61,7 @@ public sealed class RestateClient : IDisposable
     private readonly Uri? _adminAddress;
     private readonly HttpClient _http;
     private readonly bool _ownsClient;
+    private readonly RestateClientOptions? _options;
     private readonly JsonSerializerOptions? _reflectionJsonOptions;
     private readonly string? _scope;
 
@@ -127,7 +128,8 @@ public sealed class RestateClient : IDisposable
         ArgumentNullException.ThrowIfNull(options);
         _http = IngressHttpClient.Create(baseUrl);
         _ownsClient = true;
-        _reflectionJsonOptions = options.JsonSerializerOptions;
+        _options = options;
+        _reflectionJsonOptions = options.CurrentJsonOptions;
         _adminAddress = options.AdminAddress;
     }
 
@@ -170,7 +172,8 @@ public sealed class RestateClient : IDisposable
         ArgumentNullException.ThrowIfNull(options);
         _http = httpClient;
         _ownsClient = false;
-        _reflectionJsonOptions = options.JsonSerializerOptions;
+        _options = options;
+        _reflectionJsonOptions = options.CurrentJsonOptions;
         _adminAddress = options.AdminAddress;
     }
 
@@ -185,6 +188,7 @@ public sealed class RestateClient : IDisposable
     {
         _http = source._http;
         _ownsClient = false;
+        _options = source._options;
         _reflectionJsonOptions = source._reflectionJsonOptions;
         _adminAddress = source._adminAddress;
         _scope = scope;
@@ -293,10 +297,16 @@ public sealed class RestateClient : IDisposable
     /// </summary>
     [RequiresUnreferencedCode(ReflectionJsonMessage)]
     [RequiresDynamicCode(ReflectionJsonMessage)]
-    private JsonSerializerOptions GetReflectionJsonOptions()
+    internal JsonSerializerOptions GetReflectionJsonOptions()
     {
         if (_reflectionJsonOptions is not null)
-            return s_preparedOptions.GetValue(_reflectionJsonOptions, PrepareUserOptions);
+        {
+            if (!_options!.AreUntouched(_reflectionJsonOptions))
+                return s_preparedOptions.GetValue(_reflectionJsonOptions, PrepareUserOptions);
+
+            // All clients with untouched defaults share the options below. A later change must fail here too.
+            _reflectionJsonOptions.MakeReadOnly(populateMissingResolver: true);
+        }
 
         return s_reflectionJsonOptions ??= CreateReflectionJsonOptions();
 

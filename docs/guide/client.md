@@ -179,10 +179,12 @@ builder.Services.AddHttpClient<RestateClient>(http =>
 - **Set the `Timeout`.** An `HttpClient` stops waiting after 100 seconds by default. That also ends a call to a handler that takes longer.
 - **Do not start a header with `x-restate-`.** Restate 1.8 drops every such header, except the limit key that the client sends itself.
 
-A client made this way ignores `RestateClientOptions`, even if you register them: it has no admin address and uses the default JSON settings. To pass options, create the client yourself.
+A client made this way ignores `RestateClientOptions`, even if you register them: it has no admin address and uses the default JSON settings. To pass options, create the client yourself. Create the options only once, because the lambda runs for every new client.
 
 ```csharp
 using Restate.Sdk.Client;
+
+var options = new RestateClientOptions { AdminAddress = new Uri("http://localhost:9070") };
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services
@@ -191,8 +193,7 @@ builder.Services
         http.BaseAddress = new Uri("http://localhost:8080");
         http.Timeout = Timeout.InfiniteTimeSpan;
     })
-    .AddTypedClient(http => new RestateClient(http,
-        new RestateClientOptions { AdminAddress = new Uri("http://localhost:9070") }));
+    .AddTypedClient(http => new RestateClient(http, options));
 ```
 
 ## Without the client

@@ -8,7 +8,12 @@ namespace Restate.Sdk.Client;
 public sealed class RestateClientOptions
 {
     private Uri? _adminAddress;
-    private JsonSerializerOptions _jsonSerializerOptions = CreateDefaultJsonSerializerOptions();
+    private readonly JsonSerializerOptions _defaultJsonOptions = CreateDefaultJsonSerializerOptions();
+    private volatile bool _defaultWasRead;
+    private JsonSerializerOptions? _ownJsonOptions;
+
+    /// <summary>The JSON options for a new client. Unlike the public property, this does not count as reading them.</summary>
+    internal JsonSerializerOptions CurrentJsonOptions => _ownJsonOptions ?? _defaultJsonOptions;
 
     /// <summary>
     ///     Gets or sets the base address of the Restate admin API (port 9070 by default), which
@@ -43,12 +48,25 @@ public sealed class RestateClientOptions
     /// <exception cref="ArgumentNullException">The value is <see langword="null" />.</exception>
     public JsonSerializerOptions JsonSerializerOptions
     {
-        get => _jsonSerializerOptions;
+        get
+        {
+            if (_ownJsonOptions is { } own)
+                return own;
+
+            _defaultWasRead = true;
+            return _defaultJsonOptions;
+        }
         set
         {
             ArgumentNullException.ThrowIfNull(value);
-            _jsonSerializerOptions = value;
+            _ownJsonOptions = value;
         }
+    }
+
+    /// <summary>Whether these are the default JSON options, and nobody can have changed them.</summary>
+    internal bool AreUntouched(JsonSerializerOptions jsonOptions)
+    {
+        return jsonOptions == _defaultJsonOptions && !_defaultWasRead;
     }
 
     private static JsonSerializerOptions CreateDefaultJsonSerializerOptions()
