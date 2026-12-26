@@ -448,9 +448,8 @@ public abstract class Context : IContext
     /// </summary>
     /// <exception cref="AggregateException">
     ///     Every future failed (or none were provided); contains each failure as an inner exception,
-    ///     in input order. Futures canceled by an invocation abort count as failures and surface as
-    ///     <see cref="TaskCanceledException" />. Futures pending when the invocation suspends are
-    ///     never settled as failures — the suspension propagates instead. A payload that cannot be
+    ///     in input order. Futures pending when the invocation suspends or its connection is lost are
+    ///     never settled as failures — the exception that ends the attempt propagates instead. A payload that cannot be
     ///     deserialized is not a failed branch either: that error propagates so the attempt is retried.
     /// </exception>
     public virtual ValueTask<T> Any<T>(params ReadOnlySpan<IDurableFuture<T>> futures)
@@ -497,10 +496,9 @@ public abstract class Context : IContext
     ///     Unlike <see cref="All{T}" />, individual failures do not throw — inspect
     ///     <see cref="SettledResult{T}.IsSuccess" /> per item
     ///     (matching the TypeScript SDK's <c>RestatePromise.allSettled</c> semantics).
-    ///     Futures canceled by an invocation abort settle as failures carrying a
-    ///     <see cref="TaskCanceledException" />. Futures pending when the invocation suspends are
+    ///     Futures pending when the invocation suspends or its connection is lost are
     ///     never settled as failures — the operations are journaled and WILL complete on a later
-    ///     attempt, so the suspension propagates instead of fabricating failure entries. A payload
+    ///     attempt, so the exception that ends the attempt propagates instead of fabricating failure entries. A payload
     ///     that cannot be deserialized is not a failure entry either: that error propagates so the
     ///     attempt is retried. So does an exception of a <c>RunAsync</c> action that is not a
     ///     <see cref="TerminalException" />. When the invocation is cancelled during the wait, the
@@ -554,10 +552,9 @@ public abstract class Context : IContext
 
     /// <summary>
     ///     Yields futures as the runtime delivers their results, in delivery order.
-    ///     Each element contains the completed future and an optional error. A future canceled
-    ///     by an invocation abort is yielded with a <see cref="TaskCanceledException" /> as its
-    ///     error rather than with none. An exception of a <c>RunAsync</c> action that is not a
-    ///     <see cref="TerminalException" /> is thrown instead, so that Restate retries the attempt.
+    ///     Each element contains the completed future and an optional error. An exception of a
+    ///     <c>RunAsync</c> action that is not a <see cref="TerminalException" />, and one that ends the
+    ///     attempt because the connection is lost, is thrown instead, so that Restate retries the attempt.
     ///     When the invocation is cancelled during the wait, the <see cref="TerminalException" /> with
     ///     code 409 is thrown after the last <c>RunAsync</c> has been yielded.
     ///     <para>
@@ -627,8 +624,8 @@ public abstract class Context : IContext
     ///     combinator takes them in the order the runtime delivered their results — the order the
     ///     journal recorded — rather than in the order the thread pool finishes deserializing
     ///     them in, and the same journal replays to the same branch. Throws when that input is a
-    ///     run that failed without a result, because only another attempt can give it one, and when it is
-    ///     poisoned because the invocation is suspending.
+    ///     run that failed without a result, because only another attempt can give it one, when the connection
+    ///     is lost, and when it is poisoned because the invocation is suspending.
     /// </summary>
     /// <param name="futures">The inputs of the combinator.</param>
     /// <param name="completions">The delivery of each input.</param>
@@ -655,7 +652,10 @@ public abstract class Context : IContext
 
                 if (delivered is RunWithoutResultException { InnerException: { } cause })
                     ExceptionDispatchInfo.Capture(cause).Throw();
-                if (delivered is not (null or TerminalException) && futures[next] is IMockRunFuture)
+                // Restate stores only terminal failures. Any other one, such as a lost connection, says nothing
+                // about the operation. A future that the SDK did not create can fail with anything.
+                if (delivered is not (null or TerminalException)
+                    && futures[next] is IArrivalOrderedFuture or IMockRunFuture)
                     ExceptionDispatchInfo.Capture(delivered).Throw();
 
                 taken[next] = true;
@@ -765,13 +765,12 @@ public abstract class Context : IContext
     /// <summary>
     ///     Whether deserializing the branch a combinator took failed in a way that settles that
     ///     branch rather than the attempt: a <see cref="TerminalException" /> the serializer
-    ///     raised is the branch's own failure and a cancellation is the invocation unwinding,
-    ///     while any other error — a malformed payload, a broken converter — is a bug the runtime
-    ///     must retry, so it propagates and fails the attempt.
+    ///     raised is the branch's own failure, while any other error — a malformed payload, a broken
+    ///     converter, a lost connection — is one the runtime must retry, so it propagates and fails the attempt.
     /// </summary>
     private static bool IsBranchFailure(Exception exception)
     {
-        return exception is TerminalException or OperationCanceledException;
+        return exception is TerminalException;
     }
 
     /// <summary>

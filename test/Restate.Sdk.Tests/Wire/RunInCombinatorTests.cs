@@ -37,42 +37,6 @@ public class RunInCombinatorTests(WireHost host) : IClassFixture<WireHost>
     }
 
     [Theory]
-    [InlineData("Any")]
-    [InlineData("AllSettled")]
-    [InlineData("WaitAll")]
-    public async Task RunThatStopsBecauseTheAttemptIsAborted_IsAFailedBranch(string combinator)
-    {
-        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var seen = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var journal = WireHost.Invocation(async ctx =>
-        {
-            var run = ctx.RunAsync("work", async () =>
-            {
-                started.SetResult();
-                await Task.Delay(Timeout.Infinite, ctx.Aborted);
-                return "done";
-            });
-            // Creating it sends the command of the run, so that the response starts.
-            ctx.Awakeable<string>();
-            try
-            {
-                seen.SetResult(await Combine(ctx, combinator, run));
-            }
-            catch (Exception ex)
-            {
-                seen.SetResult(ex is AggregateException all ? "!" + all.InnerExceptions[0].GetType().Name : ex.ToString());
-            }
-
-            return "";
-        });
-
-        using (await host.OpenAsync(journal))
-            await started.Task;
-
-        Assert.Equal("!TaskCanceledException", await seen.Task.WaitAsync(TimeSpan.FromSeconds(20)));
-    }
-
-    [Theory]
     [InlineData("All", "Call", "output \"run call\"")]
     [InlineData("AllSettled", "Call", "output \"run call\"")]
     [InlineData("WaitAll", "Run(work) Call", "output \"run call\"")]

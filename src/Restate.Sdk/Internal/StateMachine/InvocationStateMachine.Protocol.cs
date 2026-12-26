@@ -177,20 +177,10 @@ internal sealed partial class InvocationStateMachine
                 msg.Dispose();
             }
         }
-        catch (OperationCanceledException)
-        {
-            // The reader was cancelled: either HandleAsync is unwinding after the outcome was
-            // decided, or the request aborted mid-flight. Cancel every pending wait so a handler
-            // parked on an un-cancellable `await tcs.Task` always unwinds instead of leaking.
-            _completions.CancelAll();
-            _signalCompletions.CancelAll();
-            _namedSignals.CancelAll();
-            throw;
-        }
         catch
         {
-            // The reader faulted (transport failure or malformed frame): stream integrity is
-            // gone and no completion can ever arrive. Poison pending — and future — waits so
+            // The request was aborted, the transport failed, a frame was malformed, or the attempt is
+            // over: no completion can ever arrive. Poison pending — and future — waits so
             // parked handlers unwind with SuspensionException and the invocation suspends.
             InputClosed = true;
             GiveUpRuns();

@@ -267,21 +267,16 @@ public class CombinatorTests
     }
 
     [Fact]
-    public async Task WaitAll_CanceledFuture_YieldsTaskCanceledException()
+    public async Task WaitAll_CanceledFuture_IsThrown()
     {
-        // Invocation abort cancels pending completions (CompletionManager.CancelAll); the
-        // canceled branch is yielded with that cancellation as its error, not with none.
+        // The attempt was aborted. That says nothing about the operation.
         var ctx = new BareContext();
         var completed = CompletedFuture(1);
         var (canceled, canceledTcs) = PendingFuture<int>();
 
         canceledTcs.SetCanceled();
 
-        var yielded = await YieldedBy(ctx, completed, canceled);
-
-        Assert.Null(yielded.Single(item => ReferenceEquals(item.Future, completed)).Error);
-        Assert.IsType<TaskCanceledException>(
-            yielded.Single(item => ReferenceEquals(item.Future, canceled)).Error);
+        await Assert.ThrowsAsync<TaskCanceledException>(() => YieldedBy(ctx, completed, canceled));
     }
 
     // ── Any ──
@@ -365,10 +360,8 @@ public class CombinatorTests
     }
 
     [Fact]
-    public async Task Any_CanceledFuture_CountsAsFailure()
+    public async Task Any_CanceledFuture_IsThrown()
     {
-        // Invocation abort cancels pending completions (CompletionManager.CancelAll),
-        // so canceled futures must aggregate like failures, in input order.
         var ctx = new BareContext();
         var (f1, tcs1) = PendingFuture<int>();
         var (f2, tcs2) = PendingFuture<int>();
@@ -378,11 +371,7 @@ public class CombinatorTests
         tcs1.SetResult(CompletionResult.Failure(500, "boom"));
         tcs2.SetCanceled();
 
-        var ex = await Assert.ThrowsAsync<AggregateException>(() => task);
-
-        Assert.Equal(2, ex.InnerExceptions.Count);
-        Assert.IsType<TerminalException>(ex.InnerExceptions[0]);
-        Assert.IsType<TaskCanceledException>(ex.InnerExceptions[1]);
+        await Assert.ThrowsAsync<TaskCanceledException>(() => task);
     }
 
     // ── AllSettled ──
@@ -454,21 +443,15 @@ public class CombinatorTests
     }
 
     [Fact]
-    public async Task AllSettled_CanceledFuture_ReportsFailureWithoutThrowing()
+    public async Task AllSettled_CanceledFuture_IsThrown()
     {
-        // Invocation abort cancels pending completions (CompletionManager.CancelAll);
-        // AllSettled must settle the canceled future as a failure instead of throwing.
         var ctx = new BareContext();
         var f1 = CompletedFuture(1);
         var (f2, tcs2) = PendingFuture<int>();
 
         tcs2.SetCanceled();
 
-        var results = await ctx.AllSettled(f1, f2);
-
-        Assert.True(results[0].IsSuccess);
-        Assert.False(results[1].IsSuccess);
-        Assert.IsType<TaskCanceledException>(results[1].Error);
+        await Assert.ThrowsAsync<TaskCanceledException>(() => ctx.AllSettled(f1, f2).AsTask());
     }
 
     // ── Futures of a class the SDK does not know ──

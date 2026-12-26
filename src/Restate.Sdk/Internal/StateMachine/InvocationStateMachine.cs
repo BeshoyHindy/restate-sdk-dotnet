@@ -196,9 +196,7 @@ internal sealed partial class InvocationStateMachine : IDisposable
 
     public void Dispose()
     {
-        _completions.CancelAll();
-        _signalCompletions.CancelAll();
-        _namedSignals.CancelAll();
+        PoisonWaits();
         _journal.Dispose();
         _jsonWriter?.Dispose();
 

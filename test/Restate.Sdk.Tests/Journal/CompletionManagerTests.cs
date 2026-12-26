@@ -113,28 +113,6 @@ public class CompletionManagerTests
         Assert.Equal(409, ex.Code);
     }
 
-    [Fact]
-    public async Task CancelAll_CancelsAllPending()
-    {
-        var manager = new CompletionManager<int>();
-        var tcs1 = manager.Register(0);
-        var tcs2 = manager.Register(1);
-
-        manager.CancelAll();
-
-        await Assert.ThrowsAsync<TaskCanceledException>(() => tcs1.Task);
-        await Assert.ThrowsAsync<TaskCanceledException>(() => tcs2.Task);
-    }
-
-    [Fact]
-    public void CancelAll_IsIdempotent()
-    {
-        var manager = new CompletionManager<int>();
-        manager.Register(0);
-        manager.CancelAll();
-        manager.CancelAll();
-    }
-
     // ------- Poison (suspension on input EOF) -------
 
     [Fact]
