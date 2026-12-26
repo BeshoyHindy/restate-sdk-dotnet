@@ -303,11 +303,15 @@ public class KestrelInvocationTests
             await stream.FlushAsync();
             await _end;
             await Task.Delay(10); // The way from the endpoint to Restate and back.
-            WriteFrame(stream, MessageType.SignalNotification, new Gen.SignalNotificationMessage
+
+            // A synchronous write to the stream would block a thread, and there are only as many as processors.
+            using var frame = new MemoryStream();
+            WriteFrame(frame, MessageType.SignalNotification, new Gen.SignalNotificationMessage
             {
                 Idx = 17,
                 Void = new Gen.Void()
             });
+            await stream.WriteAsync(frame.ToArray());
         }
 
         protected override bool TryComputeLength(out long length)
