@@ -103,6 +103,11 @@ internal sealed partial class InvocationStateMachine : IDisposable
     private TaskCompletionSource? _lastRunEnded;
     private long _waitsGivenUpAt;
 
+    // Under the gate as well: the steps that failed in this attempt, for the error that Restate gets.
+    private List<FailedRun>? _failedRuns;
+
+    private sealed record FailedRun(Exception Error, string Name, uint Index);
+
     // Tracks ArrayPool rentals from CopyToPooled for batch return on Dispose.
     private List<byte[]>? _rentedBuffers;
 

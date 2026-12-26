@@ -652,10 +652,11 @@ internal static class ProtobufCodec
     ///     what to do with the failed invocation; the default RETRY is wire value 0 — it is not
     ///     serialized and matches the behavior of all previous protocol versions.
     ///     <paramref name="relatedCommandIndex" /> (field 4), when given, names the journal
-    ///     command the failure belongs to.
+    ///     command the failure belongs to. <paramref name="relatedRunName" /> says that it is a run, and which.
     /// </summary>
     public static Gen.ErrorMessage CreateErrorMessage(uint code, string message,
-        Gen.ErrorBehavior behavior = Gen.ErrorBehavior.Retry, uint? relatedCommandIndex = null)
+        Gen.ErrorBehavior behavior = Gen.ErrorBehavior.Retry, uint? relatedCommandIndex = null,
+        string? relatedRunName = null)
     {
         var msg = new Gen.ErrorMessage
         {
@@ -666,6 +667,12 @@ internal static class ProtobufCodec
 
         if (relatedCommandIndex is { } index)
             msg.RelatedCommandIndex = index;
+
+        if (relatedRunName is not null)
+        {
+            msg.RelatedCommandName = relatedRunName;
+            msg.RelatedCommandType = (uint)MessageType.RunCommand;
+        }
 
         return msg;
     }

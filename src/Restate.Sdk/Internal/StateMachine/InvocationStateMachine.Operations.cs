@@ -197,10 +197,11 @@ internal sealed partial class InvocationStateMachine
             _executingRuns++;
         }
 
+        var index = _journal.Count - 1;
         var completion = new RunCompletion((int)completionId);
         // Nobody may await the execution: a combinator reads a failure from the completion, and a run can
         // fail after its attempt has ended.
-        var execution = ExecuteRunAsync(name, action, retryPolicy, completion, isFuture, isReplayed, hasResult, ct)
+        var execution = ExecuteRunAsync(name, index, action, retryPolicy, completion, isFuture, isReplayed, hasResult, ct)
             .Observed();
         return (completion, execution);
     }
@@ -209,7 +210,7 @@ internal sealed partial class InvocationStateMachine
     ///     Executes the closure of a step and writes its result. It ends on any thread, also after the
     ///     attempt has ended, so it uses nothing that belongs to the handler's own operations.
     /// </summary>
-    private async Task<T> ExecuteRunAsync<T>(string name, Func<Task<T>> action, RetryPolicy? retryPolicy,
+    private async Task<T> ExecuteRunAsync<T>(string name, int index, Func<Task<T>> action, RetryPolicy? retryPolicy,
         RunCompletion completion, bool isFuture, bool isReplayed, bool hasResult, CancellationToken ct)
     {
         InsideRun.Value = true; // Ends with this method.
@@ -257,6 +258,11 @@ internal sealed partial class InvocationStateMachine
         }
         catch (Exception ex)
         {
+            lock (_gate)
+            {
+                (_failedRuns ??= []).Add(new FailedRun(ex, name, (uint)index));
+            }
+
             // Without a result the run settles here, so that nothing waits for it. Otherwise a no-op.
             // A cancellation counts as one only when the attempt is aborted: a timeout of the
             // closure's own code is an ordinary failure.
@@ -273,6 +279,22 @@ internal sealed partial class InvocationStateMachine
         {
             EndRun(completion);
         }
+    }
+
+    /// <summary>
+    ///     The step whose exception this is, also when the handler wrapped it, or null. A handler can go on
+    ///     after a step has failed, and then fail for another reason.
+    /// </summary>
+    private FailedRun? FindFailedRun(Exception? exception)
+    {
+        lock (_gate)
+        {
+            for (; exception is not null && _failedRuns is not null; exception = exception.InnerException)
+                if (_failedRuns.Find(run => ReferenceEquals(run.Error, exception)) is { } failed)
+                    return failed;
+        }
+
+        return null;
     }
 
     private void EndRun(RunCompletion completion)
@@ -1273,6 +1295,23 @@ internal sealed partial class InvocationStateMachine
     }
 
     /// <summary>
+    ///     Sends a retryable error, and names the step that <paramref name="cause" /> comes from. Without the
+    ///     stack trace, which can hold secrets.
+    /// </summary>
+    public async ValueTask FailAsync(string message, Exception cause, CancellationToken ct)
+    {
+        if (State is InvocationState.Closed or InvocationState.Suspended)
+            return;
+
+        State = InvocationState.Closed;
+
+        var run = FindFailedRun(cause);
+        await WriteLastAsync(MessageType.Error,
+            ProtobufCodec.CreateErrorMessage(500, message, relatedCommandIndex: run?.Index, relatedRunName: run?.Name), ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
     ///     Sends an error as an ErrorMessage, naming the journal command the failure belongs to.
     ///     <paramref name="relatedCommandIndex" /> (field 4) points the runtime's error report at
     ///     that command; it is left unset when the failure belongs to no particular command.
@@ -1325,7 +1364,7 @@ internal sealed partial class InvocationStateMachine
         if (missingResult is not null)
         {
             // Restate has no result to wait for, so only a retry executes the run again.
-            await FailAsync(500, missingResult.Message, ct).ConfigureAwait(false);
+            await FailAsync(missingResult.Message, missingResult, ct).ConfigureAwait(false);
             return missingResult;
         }
 

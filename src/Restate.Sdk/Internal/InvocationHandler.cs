@@ -186,7 +186,7 @@ internal sealed class InvocationHandler
             // protocol-well-formed. On Lambda the body is returned as HTTP 200 — without a
             // terminal frame the runtime would classify it as a protocol error instead of a
             // clean retry, defeating the graceful-abort margin.
-            try { await sm.FailAsync(500, "The invocation attempt was cancelled", CancellationToken.None).ConfigureAwait(false); }
+            try { await sm.FailAsync("The invocation attempt was cancelled", ex, CancellationToken.None).ConfigureAwait(false); }
             catch { /* Stream already broken — nothing more we can do */ }
         }
         catch (ProtocolException ex)
@@ -202,7 +202,7 @@ internal sealed class InvocationHandler
             if (!LogLostConnection(sm, logger, ex, startTimestamp, ct))
                 Log.InvocationFailed(logger, ex, service.Name, handler.Name, sm.InvocationId);
             activity?.Fail(ex);
-            try { await sm.FailAsync(500, ex.Message, CancellationToken.None).ConfigureAwait(false); }
+            try { await sm.FailAsync(ex.Message, ex, CancellationToken.None).ConfigureAwait(false); }
             catch { /* Stream already broken */ }
         }
         finally
