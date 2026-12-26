@@ -19,7 +19,8 @@ internal sealed class HandlerInfo : IEquatable<HandlerInfo>
         bool inputCanBeNull = false,
         bool inputHasDefault = false,
         bool inputIsValueType = false,
-        string? cancellationTokenName = null)
+        string? cancellationTokenName = null,
+        bool outputIsPolymorphic = false)
     {
         Name = name;
         MethodName = methodName;
@@ -38,6 +39,7 @@ internal sealed class HandlerInfo : IEquatable<HandlerInfo>
         InputHasDefault = inputHasDefault;
         InputIsValueType = inputIsValueType;
         CancellationTokenName = cancellationTokenName;
+        OutputIsPolymorphic = outputIsPolymorphic;
     }
 
     public string Name { get; }
@@ -57,6 +59,7 @@ internal sealed class HandlerInfo : IEquatable<HandlerInfo>
     public bool InputHasDefault { get; }
     public bool InputIsValueType { get; }
     public string? CancellationTokenName { get; }
+    public bool OutputIsPolymorphic { get; }
 
     /// <summary>The handler can run without a value: it gets null, or the default value of its parameter.</summary>
     public bool InputIsOptional => InputCanBeNull || InputHasDefault;
@@ -80,7 +83,8 @@ internal sealed class HandlerInfo : IEquatable<HandlerInfo>
                && InputCanBeNull == other.InputCanBeNull
                && InputHasDefault == other.InputHasDefault
                && InputIsValueType == other.InputIsValueType
-               && CancellationTokenName == other.CancellationTokenName;
+               && CancellationTokenName == other.CancellationTokenName
+               && OutputIsPolymorphic == other.OutputIsPolymorphic;
     }
 
     public override bool Equals(object? obj)
@@ -111,6 +115,7 @@ internal sealed class HandlerInfo : IEquatable<HandlerInfo>
             hash = hash * 31 + InputHasDefault.GetHashCode();
             hash = hash * 31 + InputIsValueType.GetHashCode();
             hash = hash * 31 + (CancellationTokenName?.GetHashCode() ?? 0);
+            hash = hash * 31 + OutputIsPolymorphic.GetHashCode();
             return hash;
         }
 #else
@@ -132,6 +137,7 @@ internal sealed class HandlerInfo : IEquatable<HandlerInfo>
         hash.Add(InputHasDefault);
         hash.Add(InputIsValueType);
         hash.Add(CancellationTokenName);
+        hash.Add(OutputIsPolymorphic);
         return hash.ToHashCode();
 #endif
     }

@@ -8,6 +8,7 @@ using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Google.Protobuf;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -416,10 +417,26 @@ internal sealed partial class InvocationStateMachine : IDisposable
     /// </summary>
     internal ReadOnlyMemory<byte> SerializeObject(object? value)
     {
+        return SerializeAs(value, null);
+    }
+
+    /// <summary>Serializes the result of a handler. The type is the declared one, when the handler tells it.</summary>
+    internal ReadOnlyMemory<byte> SerializeResult(object? value, Type? declaredType)
+    {
+        return SerializeAs(value, value is null || declaredType is null
+            ? null
+            : PolymorphicJson.UseBase(declaredType, value.GetType(), JsonOptions));
+    }
+
+    private ReadOnlyMemory<byte> SerializeAs(object? value, JsonTypeInfo? baseType)
+    {
         if (value is null)
             return ReadOnlyMemory<byte>.Empty;
         var writer = GetJsonWriter();
-        JsonSerializer.Serialize(writer, value, value.GetType(), JsonOptions);
+        if (baseType is not null)
+            JsonSerializer.Serialize(writer, value, baseType);
+        else
+            JsonSerializer.Serialize(writer, value, value.GetType(), JsonOptions);
         writer.Flush();
         return _serializeBuffer.WrittenMemory;
     }
