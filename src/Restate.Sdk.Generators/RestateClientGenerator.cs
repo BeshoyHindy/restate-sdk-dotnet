@@ -105,6 +105,7 @@ public sealed class RestateClientGenerator : IIncrementalGenerator
                 var isShared = fullName == "Restate.Sdk.SharedHandlerAttribute";
 
                 string? inputType = null;
+                var inputCanBeNull = false;
                 var contextParamType = "global::Restate.Sdk.Context";
                 var hasCt = false;
                 var hasRunContext = false;
@@ -131,7 +132,11 @@ public sealed class RestateClientGenerator : IIncrementalGenerator
                         continue;
                     }
 
-                    inputType ??= param.Type.ToDisplayString(FullyQualifiedFormat);
+                    if (inputType is null)
+                    {
+                        inputType = param.Type.ToDisplayString(FullyQualifiedFormat);
+                        inputCanBeNull = param.NullableAnnotation == NullableAnnotation.Annotated;
+                    }
                 }
 
                 if (hasRunContext)
@@ -149,7 +154,8 @@ public sealed class RestateClientGenerator : IIncrementalGenerator
                 handlers.Add(new HandlerInfo(
                     handlerName, method.Name, isShared, inputType, outputType,
                     returnType, contextParamType, hasCt,
-                    inactivityTimeoutMs, abortTimeoutMs, idempotencyRetentionMs, journalRetentionMs, ingressPrivate));
+                    inactivityTimeoutMs, abortTimeoutMs, idempotencyRetentionMs, journalRetentionMs, ingressPrivate,
+                    inputCanBeNull));
             }
         }
 

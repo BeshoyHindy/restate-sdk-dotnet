@@ -64,6 +64,10 @@ internal static partial class Log
                   "public keys printed by restate-server to accept only signed requests.")]
     public static partial void IdentityVerificationDisabled(ILogger logger);
 
+    [LoggerMessage(EventId = 16, Level = LogLevel.Warning,
+        Message = "The input cannot be read, so the invocation fails: invocationId={InvocationId}")]
+    public static partial void InputUnreadable(ILogger logger, Exception exception, string invocationId);
+
     // --- Protocol diagnostics (Trace level, zero-overhead when disabled) ---
 
     [LoggerMessage(EventId = 100, Level = LogLevel.Trace,

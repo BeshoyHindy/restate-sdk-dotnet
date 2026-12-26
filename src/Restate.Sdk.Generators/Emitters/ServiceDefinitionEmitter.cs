@@ -52,8 +52,13 @@ internal static class ServiceDefinitionEmitter
             {
                 var hasInput = handler.InputTypeFullName is not null ? "true" : "false";
                 var hasOutput = handler.OutputTypeFullName is not null ? "true" : "false";
+                // InputReader recognizes the text of this exception.
+                var ifEmpty = handler.InputCanBeNull ? "if (data.IsEmpty) return null; " : "";
+                var ifNull = handler.InputCanBeNull
+                    ? ""
+                    : " ?? throw new global::System.InvalidOperationException(\"Deserialization returned null\")";
                 var deserializerExpr = handler.InputTypeFullName is not null
-                    ? $"static (data) => {{ var r = new global::System.Text.Json.Utf8JsonReader(data); return global::System.Text.Json.JsonSerializer.Deserialize(ref r, global::Restate.Sdk.JsonSerde.SerializerOptions.GetTypeInfo(typeof({handler.InputTypeFullName}))) ?? throw new global::System.InvalidOperationException(\"Deserialization returned null\"); }}"
+                    ? $"static (data) => {{ {ifEmpty}var r = new global::System.Text.Json.Utf8JsonReader(data); return global::System.Text.Json.JsonSerializer.Deserialize(ref r, global::Restate.Sdk.JsonSerde.SerializerOptions.GetTypeInfo(typeof({handler.InputTypeFullName}))){ifNull}; }}"
                     : "null";
 
                 sb.AppendLine("                    new global::Restate.Sdk.Endpoint.HandlerDefinition");
