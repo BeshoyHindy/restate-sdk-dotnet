@@ -146,6 +146,7 @@ These errors do not come from Restate, and have other types:
 | Limit key | Not printable ASCII |
 | Idempotency key, also in a lookup | Empty, with spaces around it, or not printable ASCII |
 | Id of an awakeable | Empty, or with a character other than a letter, a digit, `-`, `_` or `=` |
+| Request, or value for an awakeable | `CallOptions`, `SendOptions` or a `CancellationToken` |
 
 An address cannot contain `.` or `..` as a key, so only a handler can call an object with such a key. Other special characters are allowed: the client escapes a name, key or scope such as `a/b c?d` in the address.
 

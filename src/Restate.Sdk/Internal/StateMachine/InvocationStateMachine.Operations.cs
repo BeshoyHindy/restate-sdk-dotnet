@@ -675,6 +675,7 @@ internal sealed partial class InvocationStateMachine
         EnsureActive();
         FlowControl.Validate(options.Scope, options.LimitKey, nameof(options));
         FlowControl.ValidateVersion(options.Scope, options.LimitKey, NegotiatedVersion, nameof(options));
+        MisplacedArgument.ValidateHandlerRequest(request, "Call<T>", key);
 
         if (State == InvocationState.Replaying)
             return HandlerWait.Of(ReplayResultAsync<TResponse>(JournalEntryType.Call,
@@ -690,6 +691,7 @@ internal sealed partial class InvocationStateMachine
         EnsureActive();
         FlowControl.Validate(options.Scope, options.LimitKey, nameof(options));
         FlowControl.ValidateVersion(options.Scope, options.LimitKey, NegotiatedVersion, nameof(options));
+        MisplacedArgument.ValidateHandlerRequest(request, "Call<T>", key);
 
         if (State == InvocationState.Replaying)
             return HandlerWait.Of(ReplayResultAsync<TResponse>(JournalEntryType.Call,
@@ -718,6 +720,7 @@ internal sealed partial class InvocationStateMachine
         EnsureActive();
         FlowControl.Validate(options.Scope, options.LimitKey, nameof(options));
         FlowControl.ValidateVersion(options.Scope, options.LimitKey, NegotiatedVersion, nameof(options));
+        MisplacedArgument.ValidateHandlerRequest(request, "Send", key);
 
         if (State == InvocationState.Replaying)
             return HandlerWait.Of(ReplaySendAsync(InvocationTarget(service, handler, key, options.Scope, options.LimitKey)));
@@ -732,6 +735,7 @@ internal sealed partial class InvocationStateMachine
         EnsureActive();
         FlowControl.Validate(options.Scope, options.LimitKey, nameof(options));
         FlowControl.ValidateVersion(options.Scope, options.LimitKey, NegotiatedVersion, nameof(options));
+        MisplacedArgument.ValidateHandlerRequest(request, "Send", key);
 
         if (State == InvocationState.Replaying)
             return HandlerWait.Of(ReplaySendAsync(InvocationTarget(service, handler, key, options.Scope, options.LimitKey)));
@@ -754,6 +758,7 @@ internal sealed partial class InvocationStateMachine
         EnsureActive();
         FlowControl.Validate(options.Scope, options.LimitKey, nameof(options));
         FlowControl.ValidateVersion(options.Scope, options.LimitKey, NegotiatedVersion, nameof(options));
+        MisplacedArgument.ValidateHandlerRequest(request, "CallFuture<T>", key);
 
         if (State == InvocationState.Replaying)
         {

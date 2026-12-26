@@ -637,13 +637,14 @@ public sealed class RestateClient : IDisposable
     /// <exception cref="ArgumentNullException"><paramref name="signalId" /> is <see langword="null" />.</exception>
     /// <exception cref="ArgumentException">
     ///     <paramref name="signalId" /> is empty, or has a character other than a letter, a digit,
-    ///     <c>-</c>, <c>_</c> or <c>=</c>.
+    ///     <c>-</c>, <c>_</c> or <c>=</c>, or <paramref name="value" /> is options or a token.
     /// </exception>
     [RequiresUnreferencedCode(ReflectionJsonMessage)]
     [RequiresDynamicCode(ReflectionJsonMessage)]
     public async Task ResolveSignal<T>(string signalId, T value, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(signalId);
+        MisplacedArgument.ValidateSignalValue(value);
         using var content = JsonContent.Create(value, options: GetReflectionJsonOptions());
         using var response = await _http.PostAsync(SignalUri(signalId, "resolve"), content, ct)
             .ConfigureAwait(false);
@@ -982,7 +983,9 @@ public readonly record struct ServiceHandle
 
     /// <summary>Calls a handler and returns the response.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="handler" /> is <see langword="null" />.</exception>
-    /// <exception cref="ArgumentException"><paramref name="handler" /> is empty.</exception>
+    /// <exception cref="ArgumentException">
+    ///     <paramref name="handler" /> is empty, or <paramref name="request" /> is options or a token.
+    /// </exception>
     [RequiresUnreferencedCode(ReflectionJsonMessage)]
     [RequiresDynamicCode(ReflectionJsonMessage)]
     public Task<TResponse> Call<TResponse>(string handler, object? request = null, CancellationToken ct = default)
@@ -996,8 +999,8 @@ public readonly record struct ServiceHandle
     /// </summary>
     /// <exception cref="ArgumentNullException"><paramref name="handler" /> is <see langword="null" />.</exception>
     /// <exception cref="ArgumentException">
-    ///     <paramref name="handler" /> is empty, or <paramref name="options" /> carries a limit key
-    ///     without a scope.
+    ///     <paramref name="handler" /> is empty, <paramref name="request" /> is options or a token, or
+    ///     <paramref name="options" /> carries a limit key without a scope.
     /// </exception>
     [RequiresUnreferencedCode(ReflectionJsonMessage)]
     [RequiresDynamicCode(ReflectionJsonMessage)]
@@ -1005,6 +1008,7 @@ public readonly record struct ServiceHandle
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(handler);
+        MisplacedArgument.ValidateClientRequest(request, "Call<T>");
         FlowControl.Validate(options.Scope ?? _client.BoundScope, options.LimitKey, nameof(options));
         return _client.CallAsync<TResponse>(BuildPath(handler, options.Scope, false), request,
             options.IdempotencyKey, options.LimitKey, ct);
@@ -1090,7 +1094,9 @@ public readonly record struct ServiceHandle
 
     /// <summary>Sends a one-way invocation and returns the invocation ID.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="handler" /> is <see langword="null" />.</exception>
-    /// <exception cref="ArgumentException"><paramref name="handler" /> is empty.</exception>
+    /// <exception cref="ArgumentException">
+    ///     <paramref name="handler" /> is empty, or <paramref name="request" /> is options or a token.
+    /// </exception>
     [RequiresUnreferencedCode(ReflectionJsonMessage)]
     [RequiresDynamicCode(ReflectionJsonMessage)]
     public Task<string> Send(string handler, object? request = null, TimeSpan? delay = null,
@@ -1105,14 +1111,15 @@ public readonly record struct ServiceHandle
     /// </summary>
     /// <exception cref="ArgumentNullException"><paramref name="handler" /> is <see langword="null" />.</exception>
     /// <exception cref="ArgumentException">
-    ///     <paramref name="handler" /> is empty, or <paramref name="options" /> carries a limit key
-    ///     without a scope.
+    ///     <paramref name="handler" /> is empty, <paramref name="request" /> is options or a token, or
+    ///     <paramref name="options" /> carries a limit key without a scope.
     /// </exception>
     [RequiresUnreferencedCode(ReflectionJsonMessage)]
     [RequiresDynamicCode(ReflectionJsonMessage)]
     public Task<string> Send(string handler, object? request, SendOptions options, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(handler);
+        MisplacedArgument.ValidateClientRequest(request, "Send");
         FlowControl.Validate(options.Scope ?? _client.BoundScope, options.LimitKey, nameof(options));
         return _client.SendAsync(BuildPath(handler, options.Scope, true), request, options.Delay,
             options.IdempotencyKey, options.LimitKey, ct);
