@@ -197,6 +197,8 @@ If the start fails, `StartAsync` throws one of these:
 
 The harness cannot supply constructor parameters. Host the services yourself, and register them with a `RestateContainer`. Expose the port before you build the container, because the container learns the address of your computer when it is built.
 
+The example is a program in a web project. For the same code in a test, start the project file of the tests with `<Project Sdk="Microsoft.NET.Sdk.Web">`.
+
 ```csharp
 using DotNet.Testcontainers.Configurations;
 using Restate.Sdk;
