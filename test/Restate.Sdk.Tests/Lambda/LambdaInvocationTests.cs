@@ -96,6 +96,29 @@ public class LambdaInvocationTests
         Assert.Contains("LambdaProbe", response.Body, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("%%%")]
+    [InlineData("AAA")]
+    [InlineData("AA==AA==")]
+    public async Task BodyThatIsNotBase64_Gets400(string body)
+    {
+        var response = await new Function().FunctionHandler(
+            new APIGatewayProxyRequest
+            {
+                Path = "/invoke/LambdaProbe/Length",
+                Headers = new Dictionary<string, string>
+                {
+                    ["content-type"] = "application/vnd.restate.invocation.v6"
+                },
+                Body = body,
+                IsBase64Encoded = true
+            },
+            new FakeLambdaContext());
+
+        Assert.Equal(400, response.StatusCode);
+        Assert.Equal("The body is not valid base64", response.Body);
+    }
+
     [Fact]
     public async Task ServiceWithConstructorDependencies_IsCreatedByItsParameterlessConstructor()
     {

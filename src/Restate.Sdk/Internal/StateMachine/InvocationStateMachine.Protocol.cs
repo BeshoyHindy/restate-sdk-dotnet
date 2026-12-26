@@ -37,6 +37,11 @@ internal sealed partial class InvocationStateMachine
         var fields = ProtobufCodec.ParseStartMessage(startMsg.Payload);
         startMsg.Dispose();
 
+        // The id goes into the log. A line break in it would let a caller write log lines of its own.
+        var id = fields.InvocationId.AsSpan();
+        if (id.ContainsAnyInRange('\0', '\x1f') || id.ContainsAnyInRange('\x7f', '\x9f'))
+            throw new ProtocolException("The invocation id has control characters");
+
         Initialize(
             fields.InvocationId,
             fields.RawId,
