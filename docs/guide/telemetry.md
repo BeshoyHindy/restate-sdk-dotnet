@@ -11,6 +11,14 @@ and with no activity listener the SDK skips span creation entirely rather than a
 
 ## Wiring it up
 
+In a web project, add the packages of OpenTelemetry. `GreeterService` is on [this page](example-services.md).
+
+```bash
+dotnet add package OpenTelemetry.Extensions.Hosting
+dotnet add package OpenTelemetry.Instrumentation.AspNetCore
+dotnet add package OpenTelemetry.Exporter.OpenTelemetryProtocol
+```
+
 ```csharp
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;

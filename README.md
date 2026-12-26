@@ -110,7 +110,7 @@ To stop here, press Ctrl+C in the first terminal and run `docker stop restate`, 
 | [Service types](https://beshoyhindy.github.io/restate-sdk-dotnet/guide/service-types.html) | Do I need a service, a virtual object or a workflow? |
 | [Durable building blocks](https://beshoyhindy.github.io/restate-sdk-dotnet/guide/durable-building-blocks.html) | How do I run a step, call another handler, keep state, or wait for a time, an answer or a signal? |
 | [Errors](https://beshoyhindy.github.io/restate-sdk-dotnet/guide/errors.html) | What is retried, what is not, and how do I undo steps? |
-| [Hosting](https://beshoyhindy.github.io/restate-sdk-dotnet/guide/hosting.html) | How do I add Restate to an ASP.NET Core app? |
+| [Hosting](https://beshoyhindy.github.io/restate-sdk-dotnet/guide/hosting.html) | How do I host services in a console app, an ASP.NET Core app or a container? |
 | [Client](https://beshoyhindy.github.io/restate-sdk-dotnet/guide/client.html) | How do I call a handler from another program? |
 | [Scope and limit key](https://beshoyhindy.github.io/restate-sdk-dotnet/guide/scope-and-limit-key.html) | How do I limit how many invocations run at once? |
 | [Testing](https://beshoyhindy.github.io/restate-sdk-dotnet/guide/testing.html) | How do I test a handler, with or without a server? |

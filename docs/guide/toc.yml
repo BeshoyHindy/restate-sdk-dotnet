@@ -24,3 +24,5 @@
   href: native-aot.md
 - name: Diagnostics
   href: diagnostics.md
+- name: Services in the examples
+  href: example-services.md

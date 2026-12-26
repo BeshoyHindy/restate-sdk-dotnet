@@ -56,7 +56,7 @@ Restate documentation.
 
 ## Configure the keys
 
-Give the public key to the Endpoint.
+Give the public key to the Endpoint. `GreeterService` is on [this page](example-services.md).
 
 Self-hosted:
 

@@ -10,6 +10,8 @@ tenant's share of it.
 
 Both are optional. Set them for each call or send with `CallOptions` and `SendOptions`.
 
+The services and types in the examples are on [this page](example-services.md).
+
 ## Setting them on a call or a send
 
 `CallOptions.WithScope` and `SendOptions.WithScope` each have a one-argument form for a scope and a
