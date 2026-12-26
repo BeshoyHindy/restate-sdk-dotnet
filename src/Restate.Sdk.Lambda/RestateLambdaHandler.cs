@@ -324,12 +324,19 @@ public abstract class RestateLambdaHandler
 
         // Decode the binary protocol body
         byte[] requestBody;
-        if (request.IsBase64Encoded && request.Body is not null)
-            requestBody = Convert.FromBase64String(request.Body);
-        else if (request.Body is not null)
-            requestBody = Encoding.UTF8.GetBytes(request.Body);
-        else
-            requestBody = [];
+        try
+        {
+            if (request.IsBase64Encoded && request.Body is not null)
+                requestBody = Convert.FromBase64String(request.Body);
+            else if (request.Body is not null)
+                requestBody = Encoding.UTF8.GetBytes(request.Body);
+            else
+                requestBody = [];
+        }
+        catch (FormatException)
+        {
+            return PlainTextError(400, "The body is not valid base64");
+        }
 
         // Create a CancellationToken from the Lambda remaining time so the handler
         // aborts gracefully before Lambda hard-kills the process.
