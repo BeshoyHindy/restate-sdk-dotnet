@@ -58,6 +58,11 @@ internal sealed class ServerJournal
 
     public string Key { get; init; } = "";
 
+    /// <summary>The version of the protocol that the server speaks.</summary>
+    public int Version { get; set; } = 7;
+
+    public string ContentType => $"application/vnd.restate.invocation.v{Version}";
+
     /// <summary>The headers the server adds to the HTTP request of every attempt.</summary>
     public Dictionary<string, string> RequestHeaders { get; } = [];
 
@@ -144,7 +149,8 @@ internal sealed class ServerJournal
                 return null;
             case MessageType.Suspension:
                 Outcome = "suspended";
-                var completionIds = Gen.SuspensionMessage.Parser.ParseFrom(frame.Payload).AwaitingOn.WaitingCompletions;
+                var suspension = Gen.SuspensionMessage.Parser.ParseFrom(frame.Payload);
+                var completionIds = suspension.AwaitingOn?.WaitingCompletions ?? suspension.WaitingCompletions;
                 WaitsFor = string.Join(" ", _entries
                     .Where(entry => ProtobufCodec.CommandHasCompletionId(entry.Type) && completionIds.Contains(
                         ProtobufCodec.ParseCommandCompletionId(entry.Type, entry.Payload)))

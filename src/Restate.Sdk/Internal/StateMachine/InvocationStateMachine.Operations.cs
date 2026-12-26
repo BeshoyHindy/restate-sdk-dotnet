@@ -67,250 +67,42 @@ internal sealed partial class InvocationStateMachine
         return Deserialize<T>(completion.Value);
     }
 
-    /// <summary>
-    ///     Re-executes a replayed Run closure whose proposal was lost and proposes the result for
-    ///     the replayed completion id. Mirrors the live path, except the RunCommand itself is not
-    ///     re-sent — it is already part of the journal.
-    /// </summary>
-    private async ValueTask<T> ReExecuteRunAsync<T>(string name, Func<Task<T>> action, uint completionId,
-        CancellationToken ct, RetryPolicy? retryPolicy = null)
-    {
-        Log.SideEffectReExecuting(Logger, name, InvocationId);
-
-        var result = await ExecuteRunClosureAsync(name, action, retryPolicy, completionId, ct)
-            .ConfigureAwait(false);
-        var serialized = Serialize(result);
-        WriteRunProposal(completionId, serialized.Span);
-        await FlushAsync(ct).ConfigureAwait(false);
-        Log.SideEffectExecuted(Logger, name, InvocationId);
-        return result;
-    }
-
-    /// <summary>Re-executes a replayed void Run closure (see <see cref="ReExecuteRunAsync{T}" />).</summary>
-    private async ValueTask ReExecuteRunAsync(string name, Func<Task> action, uint completionId,
-        CancellationToken ct, RetryPolicy? retryPolicy = null)
-    {
-        Log.SideEffectReExecuting(Logger, name, InvocationId);
-
-        await ExecuteRunClosureAsync(name, action, retryPolicy, completionId, ct)
-            .ConfigureAwait(false);
-
-        WriteRunProposal(completionId, ReadOnlySpan<byte>.Empty);
-        await FlushAsync(ct).ConfigureAwait(false);
-        Log.SideEffectExecuted(Logger, name, InvocationId);
-    }
-
-    /// <summary>Re-executes a replayed synchronous Run closure (see <see cref="ReExecuteRunAsync{T}" />).</summary>
-    private async ValueTask<T> ReExecuteRunSyncAsync<T>(string name, Func<T> action, uint completionId,
-        CancellationToken ct)
-    {
-        Log.SideEffectReExecuting(Logger, name, InvocationId);
-
-        T result;
-        try
-        {
-            result = action();
-        }
-        catch (TerminalException failure)
-        {
-            await RecordRunFailureAsync(name, failure, completionId, ct).ConfigureAwait(false);
-            throw;
-        }
-
-        var serialized = Serialize(result);
-        WriteRunProposal(completionId, serialized.Span);
-        await FlushAsync(ct).ConfigureAwait(false);
-        Log.SideEffectExecuted(Logger, name, InvocationId);
-        return result;
-    }
-
     // ------- Side effects -------
+    //
+    // A step writes its command at the call, because that is the order in which a replay asks for it.
+    // Restate has the command, and all that the handler wrote before it, before the closure starts.
 
-    /// <summary>Runs a synchronous side effect without closure/Task overhead.</summary>
+    /// <summary>Runs a synchronous side effect.</summary>
     public ValueTask<T> RunSync<T>(string name, Func<T> action, CancellationToken ct)
     {
-        EnsureActive();
-
-        if (State == InvocationState.Replaying)
-        {
-            return TryTakeReplayedRunResult(name, out var stored, out var replayId)
-                ? AwaitRunResultAsync<T>(stored)
-                : ReExecuteRunSyncAsync(name, action, replayId, ct);
-        }
-
-        var activity = StartOperationActivity("restate.run");
-        activity?.SetTag("restate.run.name", name);
-        try
-        {
-            T result;
-            try
-            {
-                result = action();
-            }
-            catch (TerminalException failure)
-            {
-                return RecordRunFailureAndRethrowAsync<T>(name, ExceptionDispatchInfo.Capture(failure), ct);
-            }
-
-            var serialized = Serialize(result);
-
-            var completionId = NextCompletionId();
-            WriteRunCommand(name, completionId);
-            WriteRunProposal(completionId, serialized.Span);
-
-            var flushTask = FlushAsync(ct);
-            var serializedCopy = CopyToPooled(serialized);
-            if (flushTask.IsCompletedSuccessfully)
-            {
-                _journal.Append(JournalEntry.Completed(JournalEntryType.Run, serializedCopy, name));
-                Log.SideEffectExecuted(Logger, name, InvocationId);
-                return new ValueTask<T>(result);
-            }
-
-            var pending = RunSyncAwaitFlush(flushTask, result, serializedCopy, name, activity);
-
-            // RunSync executes synchronously on the caller's execution context, so
-            // StartActivity made this span Activity.Current *in the caller*. The span is
-            // disposed by RunSyncAwaitFlush on a forked context, where the automatic
-            // Current restore is invisible to the caller — restore it here so subsequent
-            // operations don't parent under a stopped "restate.run" span.
-            if (activity is not null && ReferenceEquals(Activity.Current, activity))
-                Activity.Current = activity.Parent;
-
-            activity = null; // Ownership transferred to RunSyncAwaitFlush.
-            return pending;
-        }
-        finally
-        {
-            activity?.Dispose();
-        }
+        return RunAsync(name, () => Task.FromResult(action()), ct);
     }
 
-    /// <summary>
-    ///     Journals the terminal failure of a synchronous Run closure, then rethrows it with the
-    ///     closure's stack trace (see <see cref="RecordRunFailureAsync" />).
-    /// </summary>
-    private async ValueTask<T> RecordRunFailureAndRethrowAsync<T>(string name, ExceptionDispatchInfo failure,
-        CancellationToken ct)
-    {
-        await RecordRunFailureAsync(name, (TerminalException)failure.SourceException, null, ct).ConfigureAwait(false);
-        failure.Throw();
-        return default!; // Unreachable: Throw never returns.
-    }
-
-    private async ValueTask<T> RunSyncAwaitFlush<T>(ValueTask flushTask, T result, ReadOnlyMemory<byte> serializedCopy, string name, Activity? activity)
-    {
-        try
-        {
-            await flushTask.ConfigureAwait(false);
-            _journal.Append(JournalEntry.Completed(JournalEntryType.Run, serializedCopy, name));
-            Log.SideEffectExecuted(Logger, name, InvocationId);
-            return result;
-        }
-        finally
-        {
-            activity?.Dispose();
-        }
-    }
-
-    public async ValueTask<T> RunAsync<T>(string name, Func<Task<T>> action, CancellationToken ct,
+    public ValueTask<T> RunAsync<T>(string name, Func<Task<T>> action, CancellationToken ct,
         RetryPolicy? retryPolicy = null)
     {
-        EnsureActive();
+        var (completion, execution) = StartRun(name, action, retryPolicy, isFuture: false, hasResult: true, ct);
+        if (execution is null)
+            return AwaitRunResultAsync<T>(completion);
 
-        if (State == InvocationState.Replaying)
-        {
-            return TryTakeReplayedRunResult(name, out var stored, out var replayId)
-                ? await AwaitRunResultAsync<T>(stored).ConfigureAwait(false)
-                : await ReExecuteRunAsync(name, action, replayId, ct, retryPolicy).ConfigureAwait(false);
-        }
-
-        using var activity = StartOperationActivity("restate.run");
-        activity?.SetTag("restate.run.name", name);
-
-        var result = await ExecuteRunClosureAsync(name, action, retryPolicy, null, ct).ConfigureAwait(false);
-
-        var serialized = Serialize(result);
-
-        var completionId = NextCompletionId();
-        WriteRunCommand(name, completionId);
-        WriteRunProposal(completionId, serialized.Span);
-
-        await FlushAsync(ct).ConfigureAwait(false);
-
-        _journal.Append(JournalEntry.Completed(JournalEntryType.Run, CopyToPooled(serialized), name));
-        Log.SideEffectExecuted(Logger, name, InvocationId);
-        return result;
+        var wait = new RunWait<T>((RunCompletion)completion, execution, this);
+        return new ValueTask<T>(wait, 0);
     }
 
-    public async ValueTask RunAsync(string name, Func<Task> action, CancellationToken ct,
+    public ValueTask RunAsync(string name, Func<Task> action, CancellationToken ct,
         RetryPolicy? retryPolicy = null)
     {
-        EnsureActive();
-
-        if (State == InvocationState.Replaying)
-        {
-            if (TryTakeReplayedRunResult(name, out var stored, out var replayId))
-                _ = await stored.Task.ConfigureAwait(false);
-            else
-                await ReExecuteRunAsync(name, action, replayId, ct, retryPolicy).ConfigureAwait(false);
-            return;
-        }
-
-        using var activity = StartOperationActivity("restate.run");
-        activity?.SetTag("restate.run.name", name);
-
-        await ExecuteRunClosureAsync(name, action, retryPolicy, null, ct).ConfigureAwait(false);
-
-        var completionId = NextCompletionId();
-        WriteRunCommand(name, completionId);
-        WriteRunProposal(completionId, ReadOnlySpan<byte>.Empty);
-
-        await FlushAsync(ct).ConfigureAwait(false);
-
-        _journal.Append(JournalEntry.Completed(JournalEntryType.Run, ReadOnlyMemory<byte>.Empty, name));
-        Log.SideEffectExecuted(Logger, name, InvocationId);
-    }
-
-    // ------- Retry logic -------
-
-    /// <summary>
-    ///     Executes a Run closure, under <paramref name="retryPolicy" /> when one is given. A
-    ///     terminal failure — thrown by the closure, or raised when its retries ran out — is
-    ///     journaled before it propagates, so a retried or resumed attempt replays the failure
-    ///     instead of running the side effect again. <paramref name="replayedId" /> is the completion
-    ///     id of the RunCommand when the closure re-executes one that is already journaled.
-    /// </summary>
-    private async Task<T> ExecuteRunClosureAsync<T>(string name, Func<Task<T>> action, RetryPolicy? retryPolicy,
-        uint? replayedId, CancellationToken ct)
-    {
-        try
-        {
-            return retryPolicy is not null
-                ? await ExecuteWithRetryAsync(name, action, retryPolicy, ct).ConfigureAwait(false)
-                : await action().ConfigureAwait(false);
-        }
-        catch (TerminalException failure)
-        {
-            await RecordRunFailureAsync(name, failure, replayedId, ct).ConfigureAwait(false);
-            throw;
-        }
-    }
-
-    /// <summary>
-    ///     Executes a closure that produces no value on the same path as the generic overload: the
-    ///     action is wrapped into one returning a discarded <c>true</c>, so there is a single place
-    ///     where the policy is consulted and a run's failure is journaled.
-    /// </summary>
-    private Task ExecuteRunClosureAsync(string name, Func<Task> action, RetryPolicy? retryPolicy,
-        uint? replayedId, CancellationToken ct)
-    {
-        return ExecuteRunClosureAsync<bool>(name, async () =>
+        var (completion, execution) = StartRun(name, async () =>
         {
             await action().ConfigureAwait(false);
             return true;
-        }, retryPolicy, replayedId, ct);
+        }, retryPolicy, isFuture: false, hasResult: false, ct);
+        return execution is null
+            ? new ValueTask(completion.Task)
+            : new ValueTask(new RunWait<bool>((RunCompletion)completion, execution, this), 0);
     }
+
+    // ------- Retry logic -------
 
     /// <summary>
     ///     Retries a closure until it succeeds, fails terminally, or the policy runs out — then
@@ -346,57 +138,35 @@ internal sealed partial class InvocationStateMachine
         }
     }
 
-    /// <summary>
-    ///     Journals a Run whose closure failed terminally by proposing the failure as its result. On
-    ///     the live path the RunCommand has not been written yet, so a fresh completion id, its
-    ///     command and a journal entry are added. On the re-execution path the command is already
-    ///     journaled under the replayed id, so only the proposal is written.
-    /// </summary>
-    private async ValueTask RecordRunFailureAsync(string name, TerminalException failure, uint? replayedId,
-        CancellationToken ct)
-    {
-        var completionId = replayedId ?? NextCompletionId();
-
-        if (replayedId is null)
-            WriteRunCommand(name, completionId);
-
-        WriteCommand(MessageType.ProposeRunCompletion,
-            ProtobufCodec.CreateRunProposalFailure(completionId, failure.Code, failure.Message));
-        await FlushAsync(ct).ConfigureAwait(false);
-
-        // Append journal entry so _journal.Count advances — subsequent operations
-        // (e.g. saga compensations catching this TerminalException) use correct indices.
-        if (replayedId is null)
-            _journal.Append(JournalEntry.Completed(JournalEntryType.Run, ReadOnlyMemory<byte>.Empty, name));
-    }
-
     private void WriteRunCommand(string name, uint completionId)
     {
         var msg = ProtobufCodec.CreateRunCommand(name, completionId);
         WriteCommand(MessageType.RunCommand, msg);
     }
 
-    private void WriteRunProposal(uint completionId, ReadOnlySpan<byte> serialized)
-    {
-        var msg = ProtobufCodec.CreateRunProposal(completionId, serialized);
-        WriteCommand(MessageType.ProposeRunCompletion, msg);
-    }
+    // ------- Execution of a step -------
 
-    // ------- Non-blocking Run (RunAsync) -------
-
-    /// <summary>
-    ///     Starts a Run whose result is awaited later. Its command is journaled here, at the call,
-    ///     because that is the order in which a replay asks for it. <c>Completion</c> settles when the
-    ///     result is written to the journal. <c>Execution</c> hands out the value the closure returned,
-    ///     and is null when the journal already holds the result.
-    /// </summary>
+    /// <summary>Starts a Run whose result is awaited later (see <see cref="StartRun{T}" />).</summary>
     public (CompletionSource Completion, Task<T>? Execution) RunFutureAsync<T>(
         string name, Func<Task<T>> action, CancellationToken ct)
+    {
+        return StartRun(name, action, null, isFuture: true, hasResult: true, ct);
+    }
+
+    /// <summary>
+    ///     Takes the stored result of a step, or writes its command and executes it. A replayed command
+    ///     without a result executes again under the same id. <c>Completion</c> settles when the result is
+    ///     written to the journal. <c>Execution</c> hands out the value the closure returned, and is null
+    ///     when the journal already holds the result.
+    /// </summary>
+    private (CompletionSource Completion, Task<T>? Execution) StartRun<T>(string name, Func<Task<T>> action,
+        RetryPolicy? retryPolicy, bool isFuture, bool hasResult, CancellationToken ct)
     {
         EnsureActive();
 
         uint completionId;
-        if (State == InvocationState.Replaying)
+        var isReplayed = State == InvocationState.Replaying;
+        if (isReplayed)
         {
             if (TryTakeReplayedRunResult(name, out var stored, out completionId))
                 return (stored, null);
@@ -418,25 +188,39 @@ internal sealed partial class InvocationStateMachine
         var completion = new RunCompletion((int)completionId);
         // Nobody may await the execution: a combinator reads a failure from the completion, and a run can
         // fail after its attempt has ended.
-        var execution = ExecuteRunFutureAsync(name, action, completionId, completion, ct).Observed();
+        var execution = ExecuteRunAsync(name, action, retryPolicy, completion, isFuture, isReplayed, hasResult, ct)
+            .Observed();
         return (completion, execution);
     }
 
-    /// <summary>Executes the closure of a RunAsync. It ends on any thread, also after the attempt has ended.</summary>
-    private async Task<T> ExecuteRunFutureAsync<T>(string name, Func<Task<T>> action, uint completionId,
-        RunCompletion completion, CancellationToken ct)
+    /// <summary>
+    ///     Executes the closure of a step and writes its result. It ends on any thread, also after the
+    ///     attempt has ended, so it uses nothing that belongs to the handler's own operations.
+    /// </summary>
+    private async Task<T> ExecuteRunAsync<T>(string name, Func<Task<T>> action, RetryPolicy? retryPolicy,
+        RunCompletion completion, bool isFuture, bool isReplayed, bool hasResult, CancellationToken ct)
     {
         InsideRun.Value = true; // Ends with this method.
+        using var activity = isFuture || isReplayed ? null : StartOperationActivity("restate.run");
+        activity?.SetTag("restate.run.name", name);
         try
         {
+            // A lost connection fails here, and then the closure must not start.
+            if (!isFuture)
+                await FlushAsync(ct).ConfigureAwait(false);
+
             T result;
             try
             {
-                result = await action().ConfigureAwait(false);
+                result = retryPolicy is null
+                    ? await action().ConfigureAwait(false)
+                    : await ExecuteWithRetryAsync(name, action, retryPolicy, ct).ConfigureAwait(false);
             }
             catch (TerminalException failure)
             {
-                var rejection = ProtobufCodec.CreateRunProposalFailure(completionId, failure.Code, failure.Message);
+                // Thrown by the closure, or because its retries ran out. Stored, so that every later attempt
+                // gets the failure instead of running the side effect again.
+                var rejection = ProtobufCodec.CreateRunProposalFailure((uint)completion.Id, failure.Code, failure.Message);
                 lock (_gate)
                 {
                     WriteRunResult(rejection, completion);
@@ -447,8 +231,8 @@ internal sealed partial class InvocationStateMachine
                 throw;
             }
 
-            var serialized = SerializeToArray(result);
-            var proposal = ProtobufCodec.CreateRunProposal(completionId, serialized);
+            var serialized = hasResult ? SerializeToArray(result) : [];
+            var proposal = ProtobufCodec.CreateRunProposal((uint)completion.Id, serialized);
             lock (_gate)
             {
                 WriteRunResult(proposal, completion);
@@ -1536,7 +1320,7 @@ internal sealed partial class InvocationStateMachine
         if (completionIds.Count == 0 && signalIds.Count == 0 && namedSignals.Count == 0)
         {
             await FailAsync(500,
-                "Input stream closed but no durable operation is pending — nothing to suspend on",
+                "The attempt has to suspend, but no durable operation is pending — nothing to suspend on",
                 ct).ConfigureAwait(false);
             return;
         }

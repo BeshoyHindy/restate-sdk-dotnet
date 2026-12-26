@@ -151,8 +151,12 @@ public class LambdaInvocationTests
     {
         var frames = await Invoke("LambdaProbe/StepThatWaitsForItsToken", "", remaining: TimeSpan.FromSeconds(1.5));
 
+        // The second step has no result, so the next attempt runs it again.
         Assert.Equal(
-            [MessageType.RunCommand, MessageType.ProposeRunCompletion, MessageType.Error, MessageType.End],
+            [
+                MessageType.RunCommand, MessageType.ProposeRunCompletion, MessageType.RunCommand,
+                MessageType.Error, MessageType.End
+            ],
             frames.Select(frame => frame.Type));
     }
 
