@@ -41,6 +41,19 @@ internal sealed class CompletionSource : TaskCompletionSource<CompletionResult>
         get => Interlocked.Read(ref _arrivalOrder);
         set => Interlocked.Exchange(ref _arrivalOrder, value);
     }
+
+    /// <summary>
+    ///     Fails the wait and marks the exception as observed, because the handler may never await it.
+    ///     Returns false when the wait has already settled.
+    /// </summary>
+    public bool Fail(Exception exception)
+    {
+        if (!TrySetException(exception))
+            return false;
+
+        _ = Task.Exception;
+        return true;
+    }
 }
 
 /// <summary>
@@ -164,7 +177,7 @@ internal sealed class CompletionManager<TKey> where TKey : notnull
             if (slot.Kind == CompletionSlot.SlotKind.Result)
                 tcs.SetResult(slot.Result);
             else if (slot.Kind == CompletionSlot.SlotKind.Failure)
-                tcs.SetException(slot.Exception);
+                tcs.Fail(slot.Exception);
 
             _slots.TryAdd(entryIndex, new CompletionSlot(tcs));
         }
@@ -182,7 +195,7 @@ internal sealed class CompletionManager<TKey> where TKey : notnull
 
         if (slot.Kind == CompletionSlot.SlotKind.Tcs)
         {
-            // Double-check after insertion (see Register). TrySetException is a no-op on
+            // Double-check after insertion (see Register). Failing a wait is a no-op on
             // slots that already resolved, so early results are never clobbered.
             if (_terminalFault is { } fault)
                 FailWithFault(slot.Tcs, fault);
@@ -291,7 +304,7 @@ internal sealed class CompletionManager<TKey> where TKey : notnull
                 }
 
                 slot.Tcs.ArrivalOrder = arrivalOrder;
-                return slot.Tcs.TrySetException(new TerminalException(message, code));
+                return slot.Tcs.Fail(new TerminalException(message, code));
             }
         }
 
@@ -389,7 +402,7 @@ internal sealed class CompletionManager<TKey> where TKey : notnull
             return;
 
         tcs.ArrivalOrder = _faultOrder;
-        _ = tcs.TrySetException(fault);
+        tcs.Fail(fault);
     }
 
     /// <summary>A settled wait that keeps the position its early result or failure was delivered at.</summary>
@@ -399,19 +412,13 @@ internal sealed class CompletionManager<TKey> where TKey : notnull
         if (slot.Kind == CompletionSlot.SlotKind.Result)
             tcs.SetResult(slot.Result);
         else
-            tcs.SetException(slot.Exception);
+            tcs.Fail(slot.Exception);
         return tcs;
     }
 
-    private void FailWithSuspension(TaskCompletionSource<CompletionResult> tcs)
+    private void FailWithSuspension(CompletionSource tcs)
     {
-        if (tcs.TrySetException(new SuspensionException(_suspension)))
-        {
-            // Touch Exception to mark it observed: some poisoned slots are never awaited
-            // (e.g. a call's invocation-id notification slot), and an unobserved faulted
-            // task would otherwise raise TaskScheduler.UnobservedTaskException on finalization.
-            _ = tcs.Task.Exception;
-        }
+        tcs.Fail(new SuspensionException(_suspension));
     }
 
     private static bool IsSuspensionFault(Task task)

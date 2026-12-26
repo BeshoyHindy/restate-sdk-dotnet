@@ -119,7 +119,7 @@ internal abstract class RawCompletion
     /// </summary>
     internal static RawCompletion OfWait(Task wait)
     {
-        return new AwaitedCompletion(wait);
+        return new AwaitedCompletion(wait.Observed());
     }
 
     /// <summary>The failure of a delivery <see cref="IsSettled" /> reports as happened.</summary>
@@ -331,9 +331,9 @@ internal sealed class DurableFuture<T> : IDurableFuture<T>, IArrivalOrderedFutur
         return JsonSerializer.Deserialize<T>(ref reader, _jsonOptions!)!;
     }
 
-    async ValueTask<object?> IDurableFuture.GetResult()
+    ValueTask<object?> IDurableFuture.GetResult()
     {
-        return await GetResult().ConfigureAwait(false);
+        return HandlerWait.Untyped(GetResult());
     }
 
     /// <summary>
@@ -386,7 +386,12 @@ internal sealed class VoidDurableFuture : IDurableFuture<bool>, IDurableFuture, 
         return true;
     }
 
-    async ValueTask<object?> IDurableFuture.GetResult()
+    ValueTask<object?> IDurableFuture.GetResult()
+    {
+        return HandlerWait.Of(AwaitTimer());
+    }
+
+    private async ValueTask<object?> AwaitTimer()
     {
         await GetResult().ConfigureAwait(false);
         return null;
@@ -425,9 +430,9 @@ internal sealed class RunFuture<T>(CompletionSource completion, Task<T> executio
         return new ValueTask<T>(execution);
     }
 
-    async ValueTask<object?> IDurableFuture.GetResult()
+    ValueTask<object?> IDurableFuture.GetResult()
     {
-        return await GetResult().ConfigureAwait(false);
+        return HandlerWait.Untyped(GetResult());
     }
 }
 
@@ -447,6 +452,8 @@ internal sealed class LazyTimerFuture : IDurableFuture, IArrivalOrderedFuture
     internal LazyTimerFuture(ValueTask<TaskCompletionSource<CompletionResult>> initTask)
     {
         _initTask = initTask.Preserve();
+        if (!_initTask.IsCompletedSuccessfully)
+            _initTask.AsTask().Observed();
         _decoded = new Lazy<Task<object?>>(Decode, LazyThreadSafetyMode.ExecutionAndPublication);
     }
 
@@ -510,6 +517,8 @@ internal sealed class LazyNotificationFuture<T> : IDurableFuture<T>, IArrivalOrd
         TaskCompletionSource<CompletionResult>? wait = null)
     {
         _initTask = initTask.Preserve();
+        if (!_initTask.IsCompletedSuccessfully)
+            _initTask.AsTask().Observed();
         _jsonOptions = jsonOptions;
         _invocationId = invocationId;
         _serde = serde;
@@ -552,9 +561,9 @@ internal sealed class LazyNotificationFuture<T> : IDurableFuture<T>, IArrivalOrd
         return JsonSerializer.Deserialize<T>(ref reader, _jsonOptions)!;
     }
 
-    async ValueTask<object?> IDurableFuture.GetResult()
+    ValueTask<object?> IDurableFuture.GetResult()
     {
-        return await GetResult().ConfigureAwait(false);
+        return HandlerWait.Untyped(GetResult());
     }
 }
 
@@ -574,7 +583,7 @@ internal sealed class DeferredFutureValue<T> : IValueTaskSource<T>
 
     internal DeferredFutureValue(IDurableFuture<T> future)
     {
-        _awaited = new Lazy<Task<T>>(() => future.GetResult().AsTask(),
+        _awaited = new Lazy<Task<T>>(() => future.GetResult().AsTask().Observed(),
             LazyThreadSafetyMode.ExecutionAndPublication);
     }
 

@@ -399,10 +399,7 @@ internal sealed partial class InvocationStateMachine
         if (State == InvocationState.Replaying)
         {
             if (TryTakeReplayedRunResult(name, out var stored, out completionId))
-            {
-                _ = stored.Task.Exception; // Observed, because nobody may await a run that failed.
                 return (stored, null);
-            }
 
             Log.SideEffectReExecuting(Logger, name, InvocationId);
         }
@@ -414,12 +411,9 @@ internal sealed partial class InvocationStateMachine
         }
 
         var completion = new CompletionSource();
-        var execution = ExecuteRunFutureAsync(name, action, completionId, completion, ct);
-
-        // Observed, because nobody may await it: a combinator reads a failure from the completion, and
-        // a run can fail after its attempt has ended.
-        _ = execution.ContinueWith(static failed => _ = failed.Exception, CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        // Nobody may await the execution: a combinator reads a failure from the completion, and a run can
+        // fail after its attempt has ended.
+        var execution = ExecuteRunFutureAsync(name, action, completionId, completion, ct).Observed();
         return (completion, execution);
     }
 
@@ -440,7 +434,7 @@ internal sealed partial class InvocationStateMachine
                 lock (_gate)
                 {
                     WriteRunResult(rejection, completion);
-                    completion.TrySetException(failure);
+                    completion.Fail(failure);
                 }
 
                 await FlushAsync(ct).ConfigureAwait(false);
@@ -467,8 +461,7 @@ internal sealed partial class InvocationStateMachine
             if (ex is OperationCanceledException && ct.IsCancellationRequested)
                 completion.TrySetCanceled(CancellationToken.None);
             else
-                completion.TrySetException(ex is TerminalException ? ex : new RunWithoutResultException(ex));
-            _ = completion.Task.Exception; // Observed: the future hands out the execution instead.
+                completion.Fail(ex is TerminalException ? ex : new RunWithoutResultException(ex));
             throw;
         }
     }
