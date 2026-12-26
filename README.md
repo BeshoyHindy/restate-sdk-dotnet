@@ -126,7 +126,7 @@ The [documentation site](https://beshoyhindy.github.io/restate-sdk-dotnet/) also
 
 | SDK | Restate server | .NET |
 |---|---|---|
-| 0.6.1 | 1.7 and later | 10 and later | <!-- x-release-please-version -->
+| 0.6.2 | 1.7 and later | 10 and later | <!-- x-release-please-version -->
 
 A feature that needs a newer server says so in its guide. The SDK is tested with Restate 1.8 and supports versions 5 to 7 of the service protocol. Restate chooses the version.
 
