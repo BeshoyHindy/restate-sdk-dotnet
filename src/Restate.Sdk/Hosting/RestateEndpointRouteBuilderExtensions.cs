@@ -1,13 +1,16 @@
 using System.IO.Pipelines;
+using System.Net.Sockets;
 using System.Reflection;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Connections.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Server.Kestrel.Core.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Restate.Sdk.Client;
 using Restate.Sdk.Internal;
 using Restate.Sdk.Internal.Discovery;
 using Restate.Sdk.Internal.Identity;
@@ -156,6 +159,8 @@ public static class RestateEndpointRouteBuilderExtensions
             if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } bodySize)
                 bodySize.MaxRequestBodySize = null;
 
+            EnableTcpKeepAlive(context);
+
             context.Response.StatusCode = StatusCodes.Status200OK;
             context.Response.ContentType = protocolVersion.ToContentType();
             context.Response.Headers.Append("x-restate-server", ServerVersion);
@@ -195,6 +200,29 @@ public static class RestateEndpointRouteBuilderExtensions
         });
 
         return endpoints;
+    }
+
+    /// <summary>
+    ///     Turns on TCP keep-alive. Without it, the server never learns that the network dropped a connection
+    ///     silently, and a handler that waits on it stays in memory. If it is already on, its settings stay.
+    /// </summary>
+    private static void EnableTcpKeepAlive(HttpContext context)
+    {
+        // Only Kestrel has this feature. Its Unix sockets have it too, but they cannot lose a connection.
+        if (context.Features.Get<IConnectionSocketFeature>()?.Socket is not
+            { AddressFamily: AddressFamily.InterNetwork or AddressFamily.InterNetworkV6 } socket)
+            return;
+
+        try
+        {
+            if (socket.GetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive) is 0)
+                IngressHttpClient.EnableKeepAlive(socket);
+        }
+        catch (Exception ex) when (ex is SocketException or ObjectDisposedException or NotSupportedException)
+        {
+            // The connection has just closed, and Kestrel aborts the request itself. Or the system does not
+            // know the setting, and the invocation runs without it.
+        }
     }
 
     /// <summary>

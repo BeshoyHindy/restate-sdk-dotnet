@@ -1,10 +1,13 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Text.Json;
 using Google.Protobuf;
+using Microsoft.AspNetCore.Connections.Features;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.Hosting;
 using Restate.Sdk.Hosting;
@@ -40,7 +43,7 @@ public class KestrelInvocationService
 }
 
 /// <summary>
-///     Drives <c>MapRestate()</c> on a real Kestrel over HTTP/2, the way Restate does: the request stays
+///     Drives <c>MapRestate()</c> on a real Kestrel, over HTTP/2 the way Restate does: the request stays
 ///     open until the response has ended. TestServer has neither Kestrel's limits nor its streams.
 /// </summary>
 public class KestrelInvocationTests
@@ -111,14 +114,92 @@ public class KestrelInvocationTests
         await requestDone.Task.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
+    // Whether a lost connection then ends cannot be tested on one machine: its own system answers the probes.
+    [Theory]
+    [InlineData("1.1", HttpProtocols.Http1)]
+    [InlineData("2.0", HttpProtocols.Http2)]
+    public async Task Invoke_TurnsOnTcpKeepAlive(string version, HttpProtocols protocol)
+    {
+        Socket? connection = null;
+        await using var app = await StartAsync(protocol: protocol, onConnection: socket => connection = socket);
+        using var client = CreateClient(app);
+        client.DefaultRequestVersion = Version.Parse(version);
+
+        using var other = await client.PostAsync(new Uri("/other", UriKind.Relative), new StringContent(""));
+        var before = ReadKeepAlive(connection!);
+        await InvokeAsync(client, "Length", "x");
+
+        Assert.False(before.On);
+        Assert.Equal((true, 30), ReadKeepAlive(connection!));
+    }
+
+    [Fact]
+    public async Task Invoke_AppTurnedOnTcpKeepAlive_ItsSettingsStay()
+    {
+        Socket? connection = null;
+        await using var app = await StartAsync(onConnection: socket =>
+        {
+            connection = socket;
+            socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+            socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime, 77);
+        });
+        using var client = CreateClient(app);
+
+        await InvokeAsync(client, "Length", "x");
+
+        Assert.Equal((true, 77), ReadKeepAlive(connection!));
+    }
+
+    [Fact]
+    public async Task Invoke_OverAUnixSocket_CompletesTheInvocation()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.sock");
+        await using var app = await StartAsync(unixSocket: path);
+        using var handler = new SocketsHttpHandler
+        {
+            ConnectCallback = async (_, ct) =>
+            {
+                var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+                await socket.ConnectAsync(new UnixDomainSocketEndPoint(path), ct);
+                return new NetworkStream(socket, ownsSocket: true);
+            }
+        };
+        using var client = CreateClient(new Uri("http://localhost"), handler);
+
+        Assert.Equal([MessageType.OutputCommand, MessageType.End], await InvokeAsync(client, "Length", "x"));
+    }
+
+    private static (bool On, int IdleSeconds) ReadKeepAlive(Socket socket)
+    {
+        return ((int)socket.GetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive)! != 0,
+            (int)socket.GetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime)!);
+    }
+
     private static async Task<WebApplication> StartAsync(
-        Action<KestrelServerLimits>? configureLimits = null, Action? onInvocationDone = null)
+        Action<KestrelServerLimits>? configureLimits = null,
+        Action? onInvocationDone = null,
+        Action<Socket>? onConnection = null,
+        HttpProtocols protocol = HttpProtocols.Http2,
+        string? unixSocket = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.ConfigureKestrel(options =>
         {
-            options.Listen(IPAddress.Loopback, 0, listen => listen.Protocols = HttpProtocols.Http2);
+            if (unixSocket is null)
+                options.Listen(IPAddress.Loopback, 0, Configure);
+            else
+                options.ListenUnixSocket(unixSocket, Configure);
             configureLimits?.Invoke(options.Limits);
+
+            void Configure(ListenOptions listen)
+            {
+                listen.Protocols = protocol;
+                listen.Use(next => connection =>
+                {
+                    onConnection?.Invoke(connection.Features.GetRequiredFeature<IConnectionSocketFeature>().Socket);
+                    return next(connection);
+                });
+            }
         });
         builder.Services.AddRestate(options => options.AddService<KestrelInvocationService>());
 
@@ -136,9 +217,14 @@ public class KestrelInvocationTests
 
     private static HttpClient CreateClient(WebApplication app)
     {
-        return new HttpClient
+        return CreateClient(new Uri(app.Urls.Single()), new SocketsHttpHandler());
+    }
+
+    private static HttpClient CreateClient(Uri address, SocketsHttpHandler handler)
+    {
+        return new HttpClient(handler)
         {
-            BaseAddress = new Uri(app.Urls.Single()),
+            BaseAddress = address,
             DefaultRequestVersion = HttpVersion.Version20,
             DefaultVersionPolicy = HttpVersionPolicy.RequestVersionExact
         };
@@ -152,7 +238,10 @@ public class KestrelInvocationTests
             HttpMethod.Post, $"/invoke/{nameof(KestrelInvocationService)}/{handler}");
         request.Version = client.DefaultRequestVersion;
         request.VersionPolicy = client.DefaultVersionPolicy;
-        request.Content = new InvocationContent(input, responseEnded.Task);
+
+        // Over HTTP/1.1, HttpClient reads the response only after it has sent the whole request.
+        var requestEnd = request.Version.Major == 1 ? Task.CompletedTask : responseEnded.Task;
+        request.Content = new InvocationContent(input, requestEnd);
 
         try
         {
