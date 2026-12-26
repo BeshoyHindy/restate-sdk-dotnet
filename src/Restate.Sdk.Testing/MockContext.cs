@@ -292,15 +292,16 @@ public sealed class MockContext : Context
     }
 
     /// <summary>
-    ///     Records a call the way the handler paths journal one: the flow-control options are
-    ///     validated first, so a limit key without a scope fails in a unit test exactly as it does
-    ///     against a server, and only then is the call recorded and the configured result or
+    ///     Records a call the way the handler paths journal one: the flow-control options and the
+    ///     request are validated first, so a limit key without a scope fails in a unit test exactly as
+    ///     it does against a server, and only then is the call recorded and the configured result or
     ///     failure returned.
     /// </summary>
     private ValueTask<TResponse> RecordCall<TResponse>(string service, string? key, string handler, object? request,
-        CallOptions options)
+        CallOptions options, string method = "Call<T>")
     {
         FlowControl.Validate(options.Scope, options.LimitKey, nameof(options));
+        MisplacedArgument.ValidateHandlerRequest(request, method, key);
         _calls.Add(new RecordedCall(service, key, handler, request, options.IdempotencyKey)
         {
             Scope = options.Scope,
@@ -323,16 +324,17 @@ public sealed class MockContext : Context
     private IDurableFuture<TResponse> RecordCallFuture<TResponse>(string service, string? key, string handler,
         object? request, CallOptions options)
     {
-        var call = RecordCall<TResponse>(service, key, handler, request, options);
+        var call = RecordCall<TResponse>(service, key, handler, request, options, "CallFuture<T>");
         return new CompletedFuture<TResponse>(call.IsCompletedSuccessfully ? call.Result : default!,
             $"mock-inv-{Interlocked.Increment(ref _invocationCounter)}");
     }
 
-    /// <summary>Records a send, validating the flow-control options as the handler paths do.</summary>
+    /// <summary>Records a send, validating the flow-control options and the request as the handler paths do.</summary>
     private ValueTask<InvocationHandle> RecordSend(string service, string? key, string handler, object? request,
         SendOptions options)
     {
         FlowControl.Validate(options.Scope, options.LimitKey, nameof(options));
+        MisplacedArgument.ValidateHandlerRequest(request, "Send", key);
         _sends.Add(new RecordedSend(service, key, handler, request, options.Delay, options.IdempotencyKey)
         {
             Scope = options.Scope,

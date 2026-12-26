@@ -264,6 +264,85 @@ public class RestateClientTests
     }
 
     [Fact]
+    public async Task OptionsOrTokenInPlaceOfTheRequest_ThrowWithoutSending()
+    {
+        var (client, handler) = CreateClient();
+        var service = client.Service("Greeter");
+        var call = CallOptions.WithIdempotencyKey("order-1");
+        var send = SendOptions.AfterDelay(TimeSpan.FromHours(1));
+        var token = CancellationToken.None;
+
+        await AssertNames("Call<T>(handler, request: null, callOptions)", () => service.Call<string>("Greet", call));
+        await AssertNames("Call<T>(handler, request: null, callOptions)", () => service.Call<string>("Greet", call, token));
+        await AssertNames("Call<T>(handler, request: null, callOptions)", () => service.Call<string>("Greet", send));
+        await AssertNames("Call<T>(handler, ct: token)", () => service.Call<string>("Greet", token));
+        await AssertNames("Send(handler, request: null, sendOptions)", () => service.Send("Greet", send));
+        await AssertNames("Send(handler, request: null, sendOptions)", () => service.Send("Greet", call));
+        await AssertNames("Send(handler, ct: token)", () => service.Send("Greet", token));
+        await AssertNames("ResolveSignal<object?>(signalId, null, token)", () => client.ResolveSignal("sign_1", token));
+        await AssertNames("ResolveSignal<object?>(signalId, null, token)", () => client.ResolveSignal("sign_1", call));
+        await AssertNames("ResolveSignal<object?>(signalId, null, token)", () => client.ResolveSignal("sign_1", send));
+
+        Assert.Null(handler.LastRequest);
+
+        static async Task AssertNames(string form, Func<Task> operation)
+        {
+            var error = await Assert.ThrowsAsync<ArgumentException>(operation);
+            Assert.Contains(form, error.Message, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>The forms that the errors above tell the caller to write.</summary>
+    [Fact]
+    public async Task OptionsAndTokenWithoutARequest_AreNotSentAsTheRequest()
+    {
+        var (client, handler) = CreateClient();
+        var service = client.Service("Greeter");
+        using var stop = new CancellationTokenSource();
+        var token = stop.Token;
+        handler.ResponseBody = """{"invocationId":"inv-1"}""";
+
+        await service.Call<object>("Greet", request: null, CallOptions.WithIdempotencyKey("order-1"));
+        AssertEmptyRequest("/restate/call/Greeter/Greet");
+        Assert.Equal("order-1", Assert.Single(handler.LastRequest!.Headers.GetValues("idempotency-key")));
+
+        await service.Send("Greet", request: null, SendOptions.AfterDelay(TimeSpan.FromHours(1)));
+        AssertEmptyRequest("/restate/send/Greeter/Greet?delay=3600000ms");
+
+        await service.Call<object>("Greet", ct: token);
+        AssertEmptyRequest("/restate/call/Greeter/Greet");
+
+        await service.Send("Greet", ct: token);
+        AssertEmptyRequest("/restate/send/Greeter/Greet");
+
+        await client.ResolveSignal<object?>("sign_1", null, token);
+        Assert.Equal("null", handler.LastRequestBody);
+
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.Call<object>("Greet", ct: token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.Send("Greet", ct: token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => client.ResolveSignal<object?>("sign_1", null, token));
+
+        void AssertEmptyRequest(string route)
+        {
+            Assert.Equal(route, handler.LastRequest!.RequestUri!.PathAndQuery);
+            Assert.Equal("", handler.LastRequestBody);
+        }
+    }
+
+    [Fact]
+    public async Task TimeSpanAsTheRequest_IsSent()
+    {
+        var (client, handler) = CreateClient();
+        handler.ResponseBody = """{"invocationId":"inv-1"}""";
+
+        await client.Service("Timer").Send("Start", TimeSpan.FromHours(1));
+
+        Assert.Equal("\"01:00:00\"", handler.LastRequestBody);
+    }
+
+    [Fact]
     public async Task Call_TypeInfo_ErrorStatus_StaysCatchableAsHttpRequestException()
     {
         var (client, handler) = CreateClient();
@@ -1848,6 +1927,7 @@ public class RestateClientTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             LastRequest = request;
             LastRequestBody = request.Content is null
                 ? null

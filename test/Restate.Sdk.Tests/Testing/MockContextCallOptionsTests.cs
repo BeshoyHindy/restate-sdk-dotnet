@@ -58,6 +58,27 @@ public class MockContextCallOptionsTests
 
     #endregion
 
+    #region Options in place of the request
+
+    [Fact]
+    public async Task OptionsOrTokenInPlaceOfTheRequest_ThrowAsInAHandler()
+    {
+        var ctx = new MockContext();
+        var call = CallOptions.WithIdempotencyKey("order-1");
+
+        await Assert.ThrowsAsync<ArgumentException>(async () => await ctx.Call<string>("Svc", "handler", call));
+        await Assert.ThrowsAsync<ArgumentException>(async () => await ctx.Call<string>("Obj", "key-1", "handler", ctx.Aborted));
+        await Assert.ThrowsAsync<ArgumentException>(async () => await ctx.Call<string>("Svc", "handler", ctx.Aborted));
+        Assert.Throws<ArgumentException>(() => ctx.CallFuture<string>("Svc", "handler", call));
+        await Assert.ThrowsAsync<ArgumentException>(
+            async () => await ctx.Send("Svc", "handler", SendOptions.WithIdempotencyKey("order-1")));
+
+        Assert.Empty(ctx.Calls);
+        Assert.Empty(ctx.Sends);
+    }
+
+    #endregion
+
     #region Keyed service calls
 
     [Fact]
