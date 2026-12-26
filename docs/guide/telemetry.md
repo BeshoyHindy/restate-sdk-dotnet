@@ -11,13 +11,15 @@ and with no activity listener the SDK skips span creation entirely rather than a
 
 ## Wiring it up
 
-In a web project, add the packages of OpenTelemetry. `GreeterService` is on [this page](example-services.md).
+Add the packages of OpenTelemetry. `GreeterService` is on [this page](example-services.md).
 
 ```bash
 dotnet add package OpenTelemetry.Extensions.Hosting
 dotnet add package OpenTelemetry.Instrumentation.AspNetCore
 dotnet add package OpenTelemetry.Exporter.OpenTelemetryProtocol
 ```
+
+### ASP.NET Core
 
 ```csharp
 using OpenTelemetry.Metrics;
@@ -46,10 +48,30 @@ app.MapRestate();
 await app.RunAsync();
 ```
 
-`RestateTelemetryOptions` is reachable from every hosting surface. On the self-hosted builder:
+Keep `AddAspNetCoreInstrumentation()`. Without it you get no spans for an invocation that neither
+Restate nor the caller traces. `EnableOperationActivities` is optional: see
+[Per-operation activities](#per-operation-activities).
+
+### RestateHost
+
+`RestateHost` has no `Services`, so start OpenTelemetry beside it, with the same packages.
 
 ```csharp
+using OpenTelemetry;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Trace;
 using Restate.Sdk.Hosting;
+
+using var traces = Sdk.CreateTracerProviderBuilder()
+    .AddSource("Restate.Sdk")
+    .AddAspNetCoreInstrumentation()
+    .AddOtlpExporter()
+    .Build();
+
+using var metrics = Sdk.CreateMeterProviderBuilder()
+    .AddMeter("Restate.Sdk")
+    .AddOtlpExporter()
+    .Build();
 
 await RestateHost.CreateBuilder()
     .AddService<GreeterService>()
@@ -58,14 +80,24 @@ await RestateHost.CreateBuilder()
     .RunAsync();
 ```
 
-On AWS Lambda, from `Register()` — the invocation pipeline is built during handler construction,
-so a later call throws `InvalidOperationException` rather than being silently ignored:
+### AWS Lambda
+
+Add the package `OpenTelemetry.Exporter.OpenTelemetryProtocol`. `ExportProcessorType.Simple` sends each
+span when it ends. By default spans are sent later in the background, and Lambda can stop the function
+before that.
 
 ```csharp
+using OpenTelemetry;
+using OpenTelemetry.Trace;
 using Restate.Sdk;
 
 public class Handler : RestateLambdaHandler
 {
+    private readonly TracerProvider _traces = Sdk.CreateTracerProviderBuilder()
+        .AddSource("Restate.Sdk")
+        .AddOtlpExporter(otlp => otlp.ExportProcessorType = ExportProcessorType.Simple)
+        .Build();
+
     public override void Register()
     {
         Bind<GreeterService>();
@@ -73,6 +105,11 @@ public class Handler : RestateLambdaHandler
     }
 }
 ```
+
+Call `ConfigureTelemetry` in `Register`. Later it throws an `InvalidOperationException`.
+
+The exporter sends to `http://localhost:4317`. For another address, set the environment variable
+`OTEL_EXPORTER_OTLP_ENDPOINT`.
 
 ## Metrics
 
@@ -125,6 +162,10 @@ with `ActivityKind.Server`. Its parent is the first of these that exists:
    Restate.
 3. The current activity.
 
+**To get one trace for a handler and the handlers it calls, turn on tracing in Restate**: set
+`RESTATE_TRACING_ENDPOINT` on the server, as [Tracing](https://docs.restate.dev/server/monitoring/tracing)
+in the Restate documentation shows. Otherwise each called handler starts a new trace.
+
 | Tag | Set |
 |-----|-----|
 | `restate.invocation.id` | At start |
@@ -162,7 +203,8 @@ A `restate.call` span covers the call's asynchronous completion, not just the mo
 
 `ctx.Logger` is a replay-aware `ILogger`. It suppresses output while the invocation is replaying
 its journal, so a handler that is re-executed after a restart does not duplicate every line it
-already logged:
+already logged. A line is silent from the moment when a later step, call or other wait has started.
+Until then, each attempt writes it again.
 
 ```csharp
 using Microsoft.Extensions.Logging;
@@ -174,7 +216,7 @@ public class OrderService
     [Handler]
     public async Task<string> Submit(Context ctx, string orderId)
     {
-        // Written once per invocation: suppressed while the journal replays.
+        // Not written again after the step below has started.
         ctx.Logger.LogInformation("Submitting order {OrderId}", orderId);
 
         return await ctx.Run("charge", () => $"charged:{orderId}");
@@ -183,9 +225,7 @@ public class OrderService
 ```
 
 The logger's category is the registered Service name, so per-service log levels work the way they
-do for any other category. Its entries also sit inside a scope carrying `InvocationId`, which
-structured logging providers surface as a field — that is the value to filter on when following a
-single invocation. The SDK's own lifecycle logging (started, completed, suspending, protocol
+do for any other category. The SDK's own lifecycle logging (started, completed, suspending, protocol
 errors) is written under the `Restate.Invocation` category instead, which lets you turn SDK
 chatter down without silencing your handlers:
 
@@ -198,6 +238,28 @@ chatter down without silencing your handlers:
   }
 }
 ```
+
+To follow one invocation, filter by its id. Each entry has it as `InvocationId` in its scope, but the
+console and OpenTelemetry leave scopes out by default. For the console, turn them on in
+`appsettings.json`. Both settings are needed, and `json` works in place of `simple`:
+
+```json
+{
+  "Logging": {
+    "Console": {
+      "FormatterName": "simple",
+      "FormatterOptions": { "IncludeScopes": true }
+    }
+  }
+}
+```
+
+For OpenTelemetry, use `builder.Logging.AddOpenTelemetry(logs => logs.IncludeScopes = true)`.
+
+Do not log errors in `catch (Exception)`. When an invocation suspends, the wait throws a
+`SuspensionException`, and you would log an error although nothing failed. The SDK logs each exception
+that ends an attempt itself, with its stack trace, under `Restate.Invocation`. For a `TerminalException`
+it logs the id and the code only, so log that one yourself if you need more: `catch (TerminalException error)`.
 
 ASP.NET Core also logs several lines for each request. `RestateHost` hides them: it sets the category
 `Microsoft.AspNetCore` to `Warning`. To see them, set `"Microsoft.AspNetCore": "Information"` in the
