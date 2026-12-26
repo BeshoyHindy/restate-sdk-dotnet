@@ -108,6 +108,8 @@ await app.RunAsync();
 
 A handler can wait for minutes, and a journal can be large. So `MapRestate` turns off two limits of Kestrel for invocations: the minimum data rate and the maximum body size. Your other routes keep both.
 
+`MapRestate` also turns on TCP keep-alive for the connections of Restate, unless your app already did. If the network drops an idle connection silently, the handlers that wait on it end after about a minute, on systems that accept these settings.
+
 If others than Restate can reach the app, set up [Request identity](request-identity.md). Then the SDK refuses their requests before it turns off the limits.
 
 ## Before you deploy
