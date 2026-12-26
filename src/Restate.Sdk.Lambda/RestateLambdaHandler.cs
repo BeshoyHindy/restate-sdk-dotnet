@@ -303,6 +303,12 @@ public abstract class RestateLambdaHandler
     private async Task<APIGatewayProxyResponse> HandleInvocation(
         APIGatewayProxyRequest request, Route route, ILambdaContext context)
     {
+        if (request.Path is null)
+            return PlainTextError(
+                404,
+                "The event has no path. Payload format 2.0 does not work here. Function URLs always use it, and " +
+                "HTTP APIs use it by default. Register the ARN of the function, or set the HTTP API to payload format 1.0.");
+
         if (route is not { Service: { } serviceName, Handler: { } handlerName })
             return PlainTextError(404, "Invalid invocation path. Expected /invoke/{service}/{handler}");
 
