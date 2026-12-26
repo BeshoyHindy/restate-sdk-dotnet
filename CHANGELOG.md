@@ -5,6 +5,53 @@ All notable changes to the Restate .NET SDK will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.3](https://github.com/BeshoyHindy/restate-sdk-dotnet/compare/v0.6.2...v0.6.3) (2026-12-26)
+
+
+### Bug Fixes
+
+* accept signed requests under a path prefix on Lambda ([#256](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/256)) ([0809408](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/08094086e8426c8b83e5dd74415bed505d57eab6))
+* answer 401 to an identity token that cannot be read ([#258](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/258)) ([d0323be](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/d0323be5e50e23a199e252625732d5d33cede3a9))
+* call a handler without a body when its input is nullable or has a default value ([#284](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/284)) ([9ea300d](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/9ea300d2cb25682619cf23e3262ac01abeb43d3f))
+* dispose the services of a Lambda function after each attempt ([#275](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/275)) ([78e1531](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/78e1531a93ab0eddb9d21e6dca9afd7dd75373ca))
+* end the attempt when the connection to Restate is lost ([#296](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/296)) ([1d8da52](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/1d8da5242a1e6b3ec68081997fec8a6908c1c0b4))
+* export the span of an attempt when Restate does not trace ([#303](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/303)) ([726597b](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/726597b4a81a8a698f88527c065756b0d3a504b3))
+* fail an invocation whose input cannot be read ([#255](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/255)) ([8ab2bfa](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/8ab2bfa00faae071857accb0586496353162e02e))
+* generate code for a namespace with "@" and for names that differ only in case ([#288](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/288)) ([c5f0f07](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/c5f0f07d0abc359a0389cc73a68e01e548e91b71))
+* keep a default request timeout of the app from ending invocations ([#273](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/273)) ([575fe75](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/575fe756a8cbf016368bcd3534975f3f66994c03))
+* keep an output cache of the app away from discovery and invocations ([#274](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/274)) ([11b7e49](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/11b7e49243f3bb19e871d35405dd91af97d3fb28))
+* let a mock repeat a failed step as its RetryPolicy says ([#280](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/280)) ([36f4b3e](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/36f4b3e4589dc267dd002e4a67e316a209468bec))
+* let a mock report a failed call or step when the handler awaits it ([#279](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/279)) ([f645cc0](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/f645cc0fd5b49f020ebee479055db3476f77ae3f))
+* let a RetryPolicy without a delay go past 1,024 tries ([#302](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/302)) ([de1a988](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/de1a9883707bfe612664173ac43de92bdd097e20))
+* let typed clients work on MockContext without RegisterClient ([#281](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/281)) ([0078b37](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/0078b37b4cf7337bf93e3d9bbf30efb6846e16fb))
+* log why a request failed the identity check ([#261](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/261)) ([45eef77](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/45eef77745cfd0bb3f2102fee9f851a6dee2af44))
+* log why a step or an invocation fails, and in which handler ([#304](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/304)) ([4810ea4](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/4810ea44f9da30b3c8031e1f03f6813c28fc6b94))
+* name the call or attribute that is missing at the start ([#309](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/309)) ([7f6ff41](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/7f6ff41beae30111f9e7b46557c687f0ceb3f8fd))
+* refuse a control character in an invocation id and a Lambda body that is not base64 ([#262](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/262)) ([ad29926](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/ad299268578eb780b54160f727de6de25e87a215))
+* refuse a delay that Restate cannot store ([#270](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/270)) ([ebc1272](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/ebc1272fe759b1f33caf373eb8ec478f7543eefd))
+* refuse an address without http and stop connecting after 10 seconds ([#271](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/271)) ([a8b1cc0](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/a8b1cc03bdb598f7aeb006b4f5fc18ee221a9f92))
+* refuse an identity key that anybody can sign for ([#260](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/260)) ([0e2850a](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/0e2850a2faa3b1e6723321211e7af8815e8487f8))
+* refuse call options and tokens in the place of the request ([#266](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/266)) ([4f1b35a](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/4f1b35a8b907f4192bd0881bbc8435f0a15f57b3))
+* report a failed handler also when its error code is a success code ([#268](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/268)) ([e6ef8d1](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/e6ef8d17e2ba45bb1a5d79c4426213d254cfe026))
+* report handlers and names that can never work when you build ([#287](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/287)) ([9ea1a3d](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/9ea1a3d056cf70f322a5b793cd2e65dc43e69dfb))
+* say how to call a handler without an input when the request is null ([#267](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/267)) ([e676d49](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/e676d4979762141daae640ba8b478c46c0833b27))
+* say when the connection to Restate was lost, and why ([#306](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/306)) ([c2426d1](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/c2426d1085352b4e88990fdd2af5ddab7d2bc8b6))
+* say which prepared value of a mock has the wrong type ([#282](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/282)) ([7ac0778](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/7ac07788e8b61b1e2de3dab2b455e3f528aace76))
+* say why a Lambda function answers 404 to a function URL ([#276](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/276)) ([3934aa4](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/3934aa4cb18d66eec43a9431e2979301bc609b50))
+* say why a service has no generated code when the program starts ([#290](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/290)) ([6cee473](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/6cee4738303478544bc5ee3f6917aff61d7a58f3))
+* send all calls and steps that a handler starts together ([#292](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/292)) ([c0d4454](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/c0d445402640754eeb0d5cede303282968e5b89a))
+* send state changes and awakeable answers before the handler waits ([#293](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/293)) ([7873988](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/7873988375840be79a5b6b59a8479e87ca4531a3))
+* shorten a long error text that is not from Restate ([#263](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/263)) ([271507d](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/271507d70e6cd047c265dabaa05e40b3f3d64606))
+* show a failed step and its exception in the trace ([#307](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/307)) ([08b733f](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/08b733f3b2ef434abddbf3d0064c0b568761cd2d))
+* store the results of RunAsync before the invocation suspends ([#294](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/294)) ([ce2fa3e](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/ce2fa3e7f6357224581925df56154892384b9ffd))
+* suspend when a step with a RetryPolicy waits for Restate ([#305](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/305)) ([17e0bce](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/17e0bce946c364fe7b06ca44367c23ed073f7f75))
+* tell Restate which step has failed ([#308](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/308)) ([b2f8d04](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/b2f8d043cc64cf0a7a1a0d4cc5e3bc987c9a7a8c))
+* use the HTTP version of your HttpClient for every request ([#269](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/269)) ([09e3beb](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/09e3beb0dd06a35a714938f3ac6dca654376ad0b))
+* use the JSON options for reading, and refuse text after a JSON value ([#286](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/286)) ([81c08f6](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/81c08f6d6c653fc5496f2010743733a56cf7b4a4))
+* warn about ignored handlers, durations in days and a second workflow handler ([#289](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/289)) ([0fd1119](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/0fd111931b1f1727fc03644b92b27dae14d789b4))
+* write a step to the journal before its code runs ([#295](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/295)) ([7c2364d](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/7c2364db593c2492447178cf9e7c3153b44f7307))
+* write the type discriminator of polymorphic results ([#285](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/285)) ([32ae03a](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/32ae03aa8608e2d10e7173c57767d78d7e783f5b))
+
 ## [0.6.2](https://github.com/BeshoyHindy/restate-sdk-dotnet/compare/v0.6.1...v0.6.2) (2026-12-26)
 
 
