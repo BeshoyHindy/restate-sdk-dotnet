@@ -246,6 +246,23 @@ public class RestateClientTests
             () => client.Service("Greeter").Call<GreetResponse>("Greet", null!));
 
         Assert.Equal("responseTypeInfo", ex.ParamName);
+        Assert.Contains("Call<T>(handler, request: null, callOptions)", ex.Message, StringComparison.Ordinal);
+        Assert.Null(handler.LastRequest);
+    }
+
+    [Fact]
+    public async Task Call_NullLiteralRequestWithOptionsOrToken_NamesTheRightForm()
+    {
+        var (client, handler) = CreateClient();
+        var service = client.Service("Greeter");
+
+        var withOptions = await Assert.ThrowsAsync<ArgumentNullException>(
+            () => service.Call<string>("Greet", null!, CallOptions.WithIdempotencyKey("order-1")));
+        var withToken = await Assert.ThrowsAsync<ArgumentNullException>(
+            () => service.Call<string>("Greet", null!, CancellationToken.None));
+
+        Assert.Contains("Call<T>(handler, request: null, callOptions)", withOptions.Message, StringComparison.Ordinal);
+        Assert.Contains("Call<T>(handler, request: null, callOptions)", withToken.Message, StringComparison.Ordinal);
         Assert.Null(handler.LastRequest);
     }
 

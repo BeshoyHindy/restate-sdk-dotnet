@@ -1086,7 +1086,11 @@ public readonly record struct ServiceHandle
         CallOptions options, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(handler);
-        ArgumentNullException.ThrowIfNull(responseTypeInfo);
+        // C# reads a null in the place of the request as this parameter.
+        if (responseTypeInfo is null)
+            throw new ArgumentNullException(nameof(responseTypeInfo),
+                "To call a handler without an input, name the request: " +
+                "Call<T>(handler, request: null, callOptions).");
         FlowControl.Validate(options.Scope ?? _client.BoundScope, options.LimitKey, nameof(options));
         return _client.CallAsync(BuildPath(handler, options.Scope, false), responseTypeInfo,
             options.IdempotencyKey, options.LimitKey, ct);
