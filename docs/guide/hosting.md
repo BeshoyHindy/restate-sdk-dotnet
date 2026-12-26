@@ -106,6 +106,58 @@ await app.RunAsync();
 
 `app.MapGroup("/restate").MapRestate()` serves the routes under `/restate`. Register the address with the same path: `http://host.docker.internal:9080/restate`.
 
+### Access rules and ports
+
+To set an access rule or a port for the routes, put them in a group.
+
+If your app asks for a login on every route (`FallbackPolicy`), Restate gets 401 too. Let its routes through with `app.MapGroup("").AllowAnonymous().MapRestate()`. Then everyone who reaches the app can call them, so set up [Request identity](request-identity.md).
+
+If your app listens on two ports, `app.MapGroup("").RequireHost("*:9080").MapRestate()` serves the routes only on port 9080. Register the address with that port. This is no protection. It compares the port in the `Host` header, and a caller can write any port there. Set identity keys as well.
+
+### Behind a proxy
+
+Restate keeps a request open while the handler runs. Many proxies collect the whole request before they pass it on. Then you can register the app, but handlers start after a minute or not at all.
+
+For nginx, turn that off:
+
+```text
+location / {
+    proxy_pass http://127.0.0.1:9080;
+    proxy_http_version 1.1;
+    proxy_request_buffering off;
+    proxy_buffering off;
+
+    # A request holds the results of all earlier steps. The default limit is 1 MB.
+    client_max_body_size 0;
+
+    # Longer than your longest step and your inactivity timeout.
+    proxy_read_timeout 1h;
+    client_body_timeout 1h;
+}
+```
+
+YARP has no such setting. Let Restate call your app directly if you can. If not, set the inactivity timeout of every handler to zero:
+
+```csharp
+using Restate.Sdk;
+
+[Service]
+public class OrderService
+{
+    [Handler(InactivityTimeout = "00:00:00")]
+    public async Task<string> Place(Context ctx, string sku)
+    {
+        return await ctx.Run("place order", () => $"order for {sku}");
+    }
+}
+```
+
+Restate then ends its request at once, and the proxy passes it on. This has a price:
+
+- Each wait ends the attempt, and Restate starts a new one afterwards. For what that means for a `RunAsync` that still runs, see [Futures](durable-building-blocks.md#futures).
+- A step must end within the [`AbortTimeout`](service-types.md#options-of-a-handler) of the handler.
+- YARP cuts off a request after 100 seconds without data. If a step takes longer, raise `ActivityTimeout` in the `HttpRequest` settings of the cluster.
+
 ### Limits of Kestrel
 
 A handler can wait for minutes, and a journal can be large. So `MapRestate` turns off two limits of Kestrel for invocations: the minimum data rate and the maximum body size. Your other routes keep both.
@@ -115,6 +167,14 @@ If your app has a default request timeout (`DefaultPolicy` of `AddRequestTimeout
 `MapRestate` also turns on TCP keep-alive for the connections of Restate, unless your app already did. If the network drops an idle connection silently, the handlers that wait on it end after about a minute, on systems that accept these settings.
 
 So without identity keys, one caller can keep requests open and use up the memory of the app. If others than Restate can reach the app, set up [Request identity](request-identity.md). Then the SDK refuses their requests before it turns off the limits.
+
+## Health probe
+
+The SDK has no route for a health probe. Add one to your app, for example `app.MapGet("/health", () => "ok")`.
+
+A `RestateHost` answers only HTTP/2, and so does an app that you switched to it. An HTTP probe of Kubernetes uses HTTP/1.1 and gets 400. Use a `tcpSocket` probe there.
+
+Do not probe `/discover`: with identity keys it answers 401.
 
 ## Before you deploy
 

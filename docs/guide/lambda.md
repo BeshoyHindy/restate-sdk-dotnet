@@ -16,7 +16,7 @@
    </PropertyGroup>
    ```
 
-3. Derive a class from `RestateLambdaHandler` and name your services in `Register`. Each service class needs a public constructor without parameters. The SDK creates a new instance for each attempt, and disposes it afterwards if the class is `IDisposable` or `IAsyncDisposable`.
+3. Derive a class from `RestateLambdaHandler` and name your services in `Register`. Each service class needs a public constructor without parameters. If the class needs something, such as an `HttpClient`, create it there or in a static field. The SDK creates a new instance for each attempt, and disposes it afterwards if the class is `IDisposable` or `IAsyncDisposable`.
 
    ```csharp
    using Restate.Sdk;
@@ -50,6 +50,25 @@
    ```
 
    Restate needs the permission to invoke the function: see [AWS Lambda](https://docs.restate.dev/services/deploy/lambda) in the Restate documentation.
+
+## Function URL and API Gateway
+
+Register the ARN if you can. A URL works only if the function gets events in payload format 1.0:
+
+| Registered address | Works |
+|---|---|
+| ARN of the function | Yes |
+| HTTP API with payload format 1.0 | Yes |
+| HTTP API with payload format 2.0, the default | No |
+| Function URL, which always uses format 2.0 | No |
+
+If the format is wrong, the function answers 404, or 401 if you set identity keys.
+
+## Size limit
+
+AWS allows 6 MB for the answer of a function, and the SDK sends it as base64. So the results of all steps in one attempt, together with the result of the handler, can have about 4.5 MB. If they have more, the attempt fails and Restate retries it again and again.
+
+The request has the same limit. It holds the input, the state and the results of all earlier steps. Keep large data in a store such as S3, and pass only its key.
 
 ## Logs
 
