@@ -23,7 +23,9 @@ internal sealed class MockStateStore
 
     public T? GetStateValue<T>(string key)
     {
-        return _state.TryGetValue(key, out var val) ? (T?)val : default;
+        return _state.TryGetValue(key, out var val)
+            ? MockValue.Read<T?>(val, $"The state '{key}' was prepared or set")
+            : default;
     }
 
     public bool HasState(string key)
@@ -33,7 +35,7 @@ internal sealed class MockStateStore
 
     public ValueTask<T?> Get<T>(StateKey<T> key)
     {
-        return _state.TryGetValue(key.Name, out var val) ? new ValueTask<T?>((T?)val) : new ValueTask<T?>(default(T));
+        return new ValueTask<T?>(GetStateValue<T>(key.Name));
     }
 
     public ValueTask<T?> Get<T>(StateKey<T> key, string? entryName)
