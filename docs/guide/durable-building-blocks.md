@@ -127,7 +127,7 @@ public class CartObject
 }
 ```
 
-`ctx.ClearAll()` deletes all values of the key, and `ctx.StateKeys()` lists their names. The SDK sends a new value to Restate at the latest when the handler waits for Restate or ends. Until then a shared handler reads the old value. A value that you set before `ctx.Run` is sent when that step ends, not when it starts.
+`ctx.ClearAll()` deletes all values of the key, and `ctx.StateKeys()` lists their names. The SDK sends a new value to Restate at the latest when the handler waits for Restate or ends. Until then a shared handler reads the old value.
 
 Each state operation takes a name as its last argument, for example `ctx.Get(Items, "load items")`. The Restate UI shows it. It changes nothing else.
 
@@ -198,7 +198,12 @@ QuoteReply[] quotes = await ctx.All(first, second);
 
 `ctx.RunAsync(name, action)` is `Run` as a future. Await it before the handler returns: the result of code that still runs at that moment is lost.
 
-Before Restate suspends an invocation, every `RunAsync` that still runs ends, and its result is stored. Until then the handler sees no other result, so give slow code a time limit. Code that has not ended when the attempt is stopped, for example shortly before an AWS Lambda function times out, runs again in the next attempt.
+Before Restate suspends an invocation, every `Run` and `RunAsync` that still runs ends, and its result is stored. So a step must end on its own:
+
+- Give slow code a time limit. Once the request from Restate has ended, which on AWS Lambda is from the start, the handler sees no other result until the step ends.
+- Do not write a step that ends only when the handler goes on, such as one that the handler cancels after a call. It keeps the attempt open until Restate or AWS Lambda stops it.
+
+Code that has not ended when the attempt is stopped, for example shortly before an AWS Lambda function times out, runs again in the next attempt.
 
 A `RunAsync` counts as failed only when its action throws a `TerminalException`. With any other exception, the method that takes that future ends the attempt, and Restate retries the handler. This holds for all five methods.
 

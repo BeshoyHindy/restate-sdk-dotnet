@@ -115,9 +115,8 @@ public class ActivityTests
         var stopped = new List<Activity>();
         using var listener = CreateListener(stopped);
 
-        // Outbound pipe with a 1-byte pause threshold: the first flush cannot complete
-        // until the reader drains, forcing RunSync's pending-flush tail (the path taken
-        // under real Kestrel backpressure).
+        // Outbound pipe with a 1-byte pause threshold: no flush can complete until the reader drains,
+        // as under real Kestrel backpressure.
         var outbound = new Pipe(new PipeOptions(pauseWriterThreshold: 1, resumeWriterThreshold: 1));
         var inbound = new Pipe();
         var reader = new ProtocolReader(inbound.Reader);
@@ -131,15 +130,16 @@ public class ActivityTests
         var pending = sm.RunSync("side-effect", () => 42, CancellationToken.None);
         Assert.False(pending.IsCompleted);
 
-        // RunSync runs synchronously on the caller's execution context, so the span it
-        // started became Activity.Current here. Once ownership moves to the async flush
-        // tail, the caller's Current must be restored — otherwise every later span in
-        // this handler parents under a stopped "restate.run" activity.
+        // The span of the run must not stay the current one of the caller, or every later span in this
+        // handler parents under a stopped "restate.run" activity.
         Assert.Same(invocation, Activity.Current);
 
-        // Drain the outbound pipe so the flush — and with it the Run — completes.
-        var drained = await outbound.Reader.ReadAsync();
-        outbound.Reader.AdvanceTo(drained.Buffer.End);
+        // Drain the outbound pipe, once for the command and once for the result, so that the Run completes.
+        for (var flush = 0; flush < 2; flush++)
+        {
+            var drained = await outbound.Reader.ReadAsync();
+            outbound.Reader.AdvanceTo(drained.Buffer.End);
+        }
 
         Assert.Equal(42, await pending);
 

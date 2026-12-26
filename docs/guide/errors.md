@@ -138,7 +138,7 @@ await ctx.Run("take lock", () => Console.Out.WriteLineAsync("locked"));
 try
 {
     await ctx.Sleep(TimeSpan.FromHours(1));
-    await ctx.Run("work", () => Console.Out.WriteLineAsync("done"));
+    await ctx.Run("work", () => Console.Out.WriteLineAsync("done"), RetryPolicy.Default);
 }
 finally
 {
@@ -146,5 +146,7 @@ finally
     await ctx.Run("release lock", () => Console.Out.WriteLineAsync("released"));
 }
 ```
+
+Give every step in the `try` block a [`RetryPolicy`](#limit-the-retries-of-a-step), as above. A step without one that throws anything but a `TerminalException` ends the attempt, and these blocks take effect before the next attempt repeats the step. Here, the lock would be released before the work is done. If other operations follow the step in the `try` block, the invocation can then fail on every attempt with error 570, a journal mismatch.
 
 Code in these blocks that is not in `Run` executes each time. So put everything that changes the outside world into `Run` there too, and catch `TerminalException`, not `Exception`.

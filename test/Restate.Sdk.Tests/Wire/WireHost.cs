@@ -41,7 +41,6 @@ public class ScriptedObject
 /// </summary>
 public sealed class WireHost : IAsyncLifetime
 {
-    private const string ContentType = "application/vnd.restate.invocation.v7";
     private readonly WebApplication _app;
     private readonly HttpClient _http = CreateClient();
     private readonly ScriptedLambda _lambda = new();
@@ -54,11 +53,14 @@ public sealed class WireHost : IAsyncLifetime
     {
     }
 
-    /// <summary>Runs an app the test has built, which serves HTTP/2 on a port of its own.</summary>
+    /// <summary>Runs an app the test has built, on a port of its own.</summary>
     internal WireHost(WebApplication app)
     {
         _app = app;
     }
+
+    /// <summary>The version of HTTP that the server uses.</summary>
+    internal Version Http { get; init; } = HttpVersion.Version20;
 
     public async Task InitializeAsync()
     {
@@ -120,20 +122,20 @@ public sealed class WireHost : IAsyncLifetime
     /// <summary>The frames of one attempt over HTTP/2 whose request ends after the journal.</summary>
     internal async Task<List<Frame>> SendAsync(ServerJournal journal)
     {
-        return await PostAsync(journal.BeginAttempt(), PathOf(journal), journal.RequestHeaders);
+        return await PostAsync(journal.BeginAttempt(), PathOf(journal), journal.RequestHeaders, journal.ContentType);
     }
 
     /// <summary>The frames the SDK answers a whole request body with.</summary>
     internal async Task<List<Frame>> PostAsync(byte[] body, string path = "/invoke/ScriptedService/Run",
-        Dictionary<string, string>? headers = null)
+        Dictionary<string, string>? headers = null, string contentType = "application/vnd.restate.invocation.v7")
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, UrlOf(path))
         {
-            Version = HttpVersion.Version20,
+            Version = Http,
             VersionPolicy = HttpVersionPolicy.RequestVersionExact,
             Content = new ByteArrayContent(body)
         };
-        request.Content.Headers.TryAddWithoutValidation("content-type", ContentType);
+        request.Content.Headers.TryAddWithoutValidation("content-type", contentType);
         foreach (var (name, value) in headers ?? [])
             request.Headers.TryAddWithoutValidation(name, value);
         using var response = await _http.SendAsync(request);
@@ -153,7 +155,7 @@ public sealed class WireHost : IAsyncLifetime
             VersionPolicy = HttpVersionPolicy.RequestVersionExact,
             Content = new FrameContent(frames.Reader)
         };
-        request.Content.Headers.TryAddWithoutValidation("content-type", ContentType);
+        request.Content.Headers.TryAddWithoutValidation("content-type", journal.ContentType);
         var response = await (client ?? _http).SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return new OpenAttempt(journal, frames.Writer, await response.Content.ReadAsStreamAsync());
@@ -168,7 +170,7 @@ public sealed class WireHost : IAsyncLifetime
         var response = await _lambda.FunctionHandler(new APIGatewayProxyRequest
         {
             Path = PathOf(journal),
-            Headers = new Dictionary<string, string>(journal.RequestHeaders) { ["content-type"] = ContentType },
+            Headers = new Dictionary<string, string>(journal.RequestHeaders) { ["content-type"] = journal.ContentType },
             Body = Convert.ToBase64String(journal.BeginAttempt()),
             IsBase64Encoded = true
         }, new LambdaContext { RemainingTime = timeout ?? TimeSpan.FromMinutes(1) });

@@ -60,7 +60,7 @@ internal sealed partial class InvocationStateMachine : IDisposable
 
     // Reusable buffer for serialization — avoids allocating ArrayBufferWriter<byte> per call.
     // The returned ReadOnlyMemory is only valid until the next Serialize call.
-    // Only the handler's own operations use it: a RunAsync that ends beside them has SerializeToArray.
+    // Only the handler's own operations use it: a step that ends beside them has SerializeToArray.
     private readonly ArrayBufferWriter<byte> _serializeBuffer = new(256);
     private readonly ProtocolWriter _writer;
     private Dictionary<string, ReadOnlyMemory<byte>>? _initialState;
@@ -73,7 +73,7 @@ internal sealed partial class InvocationStateMachine : IDisposable
     // Reset() is called before each use to point at _serializeBuffer.
     private Utf8JsonWriter? _jsonWriter;
 
-    // Runs started with RunAsync end on the thread pool while the handler goes on, so every frame of
+    // Steps end on the thread pool while the handler goes on, so every frame of
     // the attempt is written under this gate. It shuts with the last frame, because the host uses the
     // response writer again for another request.
     private readonly Lock _gate = new();
@@ -91,10 +91,10 @@ internal sealed partial class InvocationStateMachine : IDisposable
     private int _waits;
     private CancellationToken _requestAborted;
 
-    // Whether the code that asks runs inside the closure of a RunAsync.
+    // Whether the code that asks runs inside the closure of a step.
     private static readonly AsyncLocal<bool> InsideRun = new();
 
-    // Under the gate as well: the RunAsync closures that execute, the suspension that waits for them, and
+    // Under the gate as well: the steps that execute, the suspension that waits for them, and
     // the position among the results at which the waits were given up, or 0.
     private int _executingRuns;
     private bool _hostStopping;

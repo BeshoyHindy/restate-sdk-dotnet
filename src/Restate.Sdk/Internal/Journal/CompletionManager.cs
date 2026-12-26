@@ -57,7 +57,7 @@ internal class CompletionSource : TaskCompletionSource<CompletionResult>
 }
 
 /// <summary>
-///     The result of a <c>RunAsync</c> that executes in this attempt, and what the handler does with it. A
+///     The result of a step that executes in this attempt, and what the handler does with it. A
 ///     suspension names the run when the next attempt can go on from its result, so that Restate starts
 ///     that attempt at once.
 /// </summary>

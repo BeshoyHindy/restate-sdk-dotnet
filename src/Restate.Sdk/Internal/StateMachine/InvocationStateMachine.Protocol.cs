@@ -201,7 +201,7 @@ internal sealed partial class InvocationStateMachine
 
     /// <summary>
     ///     Suspends the attempt at its next wait, because the host stops. The input stays open. While a
-    ///     RunAsync executes, the waits go on until it has ended: suspending would drop its result.
+    ///     step executes, the waits go on until it has ended: suspending would drop its result.
     /// </summary>
     internal void StopWaiting()
     {
