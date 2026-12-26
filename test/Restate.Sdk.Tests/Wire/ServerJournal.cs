@@ -72,6 +72,9 @@ internal sealed class ServerJournal
     /// </summary>
     public string Outcome { get; private set; } = "none";
 
+    /// <summary>The last error of an attempt that Restate tries again, or null.</summary>
+    public Gen.ErrorMessage? Error { get; private set; }
+
     /// <summary>The message the invocation failed with, or null.</summary>
     public string? FailureMessage { get; private set; }
 
@@ -145,7 +148,8 @@ internal sealed class ServerJournal
                     : $"output {output.Value.Content.ToStringUtf8()}";
                 return null;
             case MessageType.Error:
-                Outcome = $"error {Gen.ErrorMessage.Parser.ParseFrom(frame.Payload).Code}";
+                Error = Gen.ErrorMessage.Parser.ParseFrom(frame.Payload);
+                Outcome = $"error {Error.Code}";
                 return null;
             case MessageType.Suspension:
                 Outcome = "suspended";
