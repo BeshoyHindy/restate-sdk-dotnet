@@ -334,4 +334,50 @@ public class CompletionManagerTests
         manager.TryFail(8, 500, "boom");
         Assert.False(manager.TryPeekResult(8, out _));
     }
+
+    [Fact]
+    public async Task ResultForASuspendedWait_LeavesTheWaitPending()
+    {
+        var manager = new CompletionManager<int>();
+        var waits = Enumerable.Range(1, 3).Select(manager.GetOrRegister).ToList();
+        manager.Poison();
+
+        Assert.False(manager.TryComplete(1, CompletionResult.Success(ReadOnlyMemory<byte>.Empty)));
+        Assert.False(manager.TryFail(2, 500, "Failed."));
+        manager.FailAllWith(new TerminalException("Cancelled.", 409), 3);
+        Assert.False(manager.TryComplete(3, CompletionResult.Success(ReadOnlyMemory<byte>.Empty)));
+
+        Assert.Equal([1, 2, 3], manager.CollectPendingIds());
+        foreach (var wait in waits)
+            await Assert.ThrowsAsync<SuspensionException>(() => wait.Task);
+    }
+
+    /// <summary>A result used to be dropped when the handler registered its wait at the same moment.</summary>
+    [Fact]
+    public async Task ResultThatArrivesWithItsWait_ReachesIt()
+    {
+        var manager = new CompletionManager<int>();
+        using var together = new Barrier(2);
+        const int rounds = 20_000;
+        var delivery = Task.Factory.StartNew(() =>
+        {
+            for (var id = 0; id < rounds; id++)
+            {
+                together.SignalAndWait();
+                manager.TryComplete(id, CompletionResult.Success(ReadOnlyMemory<byte>.Empty));
+            }
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        var waits = new List<Task>();
+        await Task.Factory.StartNew(() =>
+        {
+            for (var id = 0; id < rounds; id++)
+            {
+                together.SignalAndWait();
+                waits.Add(manager.GetOrRegister(id).Task);
+            }
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        await delivery;
+
+        await Task.WhenAll(waits).WaitAsync(TimeSpan.FromSeconds(20));
+    }
 }
