@@ -178,6 +178,7 @@ builder.Services.AddHttpClient<RestateClient>(http =>
 ```
 
 - **Set the `Timeout`.** An `HttpClient` stops waiting after 100 seconds by default. That also ends a call to a handler that takes longer.
+- **With HTTP/2, allow more than one connection.** If you set `DefaultRequestVersion` to 2.0, all requests share one connection. Restate 1.8 takes 200 on it. When so many calls wait for their result, every other request waits too, also a `Send`. Give the client an `HttpClient` with `new SocketsHttpHandler { EnableMultipleHttp2Connections = true }`.
 - **Do not start a header with `x-restate-`.** Restate 1.8 drops every such header, except the limit key that the client sends itself.
 
 A client made this way ignores `RestateClientOptions`, even if you register them: it has no admin address and uses the default JSON settings. To pass options, create the client yourself. Create the options only once, because the lambda runs for every new client.

@@ -1937,6 +1937,43 @@ public class RestateClientTests
     }
 
     [Fact]
+    public async Task HttpVersionOfTheHttpClient_IsUsedForEveryRequest()
+    {
+        var handler = new StubHandler();
+        using var http = new HttpClient(handler)
+        {
+            BaseAddress = new Uri("http://localhost:8080"),
+            DefaultRequestVersion = HttpVersion.Version20,
+            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionExact
+        };
+        using var client = new RestateClient(http, new RestateClientOptions { AdminAddress = AdminAddress });
+        var service = client.Service("Greeter");
+        var request = new GreetRequest("Ada");
+        var requestTypeInfo = ClientTestJsonContext.Default.GreetRequest;
+        var responseTypeInfo = ClientTestJsonContext.Default.GreetResponse;
+
+        await AssertVersion(() => service.Call<GreetResponse>("Greet", request));
+        await AssertVersion(() => service.Call("Greet", request, requestTypeInfo, responseTypeInfo));
+        await AssertVersion(() => service.Call("Greet", responseTypeInfo));
+        await AssertVersion(() => service.Send("Greet", request));
+        await AssertVersion(() => service.Send("Greet", request, requestTypeInfo));
+        await AssertVersion(() => client.Cancel("inv-1"));
+        await AssertVersion(() => client.LookupWorkflow("Signup", "wf-1"));
+        await AssertVersion(() => client.Attach<GreetResponse>("inv-1"));
+        await AssertVersion(() => client.GetOutput<GreetResponse>("inv-1"));
+        await AssertVersion(() => client.ResolveSignal("sign_1", "value"));
+        await AssertVersion(() => client.RejectSignal("sign_1", "nope"));
+
+        async Task AssertVersion(Func<Task> operation)
+        {
+            handler.ResponseBody = """{"message":"ok","invocationId":"inv-1"}""";
+            await operation();
+            Assert.Equal(HttpVersion.Version20, handler.LastRequest!.Version);
+            Assert.Equal(HttpVersionPolicy.RequestVersionExact, handler.LastRequest.VersionPolicy);
+        }
+    }
+
+    [Fact]
     public async Task HttpClientWithoutABaseAddress_ThrowsWithoutSending()
     {
         var handler = new StubHandler();
