@@ -91,7 +91,7 @@ The request has the same limit. It holds the input, the state and the results of
 
 ## Logs
 
-The SDK writes no logs on Lambda until you pass an `ILoggerFactory`. `ctx.Logger` is silent too. This one writes to the console, which goes to CloudWatch. It needs the package `Microsoft.Extensions.Logging.Console`.
+The SDK writes no logs on Lambda until you pass an `ILoggerFactory`, also when a handler fails. `ctx.Logger` is silent too. This one writes to the console, which goes to CloudWatch, with the invocation id in each entry. It needs the package `Microsoft.Extensions.Logging.Console`.
 
 ```csharp
 using Microsoft.Extensions.Logging;
@@ -102,7 +102,7 @@ public class Handler : RestateLambdaHandler
     public override void Register()
     {
         Bind<GreeterService>();
-        UseLoggerFactory(LoggerFactory.Create(logging => logging.AddConsole()));
+        UseLoggerFactory(LoggerFactory.Create(logging => logging.AddJsonConsole(json => json.IncludeScopes = true)));
     }
 }
 ```
