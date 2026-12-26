@@ -154,7 +154,8 @@ public sealed class RestateHostBuilder
 
         // InvocationHandler resolves the telemetry options from DI (optional parameter);
         // without this registration ConfigureTelemetry would be silently ignored under AOT.
-        builder.Services.AddSingleton(_telemetry);
+        if (!RestateServiceCollectionExtensions.TryMergeTelemetry(builder.Services, _telemetry))
+            builder.Services.AddSingleton(_telemetry);
 
         if (_identityKeys.Count > 0)
             builder.Services.AddSingleton(RequestIdentityVerifier.FromKeys(_identityKeys));

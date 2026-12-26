@@ -14,8 +14,11 @@ namespace Restate.Sdk.Hosting;
 public static class RestateServiceCollectionExtensions
 {
     /// <summary>
-    ///     Adds Restate services to the dependency injection container.
+    ///     Adds Restate services to the dependency injection container. Call it as often as you need:
+    ///     each call adds to the services of the earlier ones. A class with the service name of an
+    ///     earlier one replaces it.
     /// </summary>
+    /// <exception cref="InvalidOperationException">Two classes in one call have the same service name.</exception>
     /// <seealso href="https://beshoyhindy.github.io/restate-sdk-dotnet/guide/hosting.html#aspnet-core">Hosting guide</seealso>
     [RequiresUnreferencedCode("AddRestate uses reflection-based DI registration.")]
     public static IServiceCollection AddRestate(
@@ -26,10 +29,9 @@ public static class RestateServiceCollectionExtensions
         var options = new RestateOptions();
         configure(options);
 
-        var registry = ServiceRegistry.FromTypes(options.ServiceTypes);
-        services.AddSingleton(registry);
-        services.TryAddSingleton(options.Telemetry);
-        services.TryAddSingleton<InvocationHandler>();
+        AddDefinitions(services, options.ServiceTypes.Select(ServiceRegistry.GetDefinition));
+        if (!TryMergeTelemetry(services, options.Telemetry))
+            services.TryAddSingleton(options.Telemetry);
 
         if (options.IdentityKeys.Count > 0)
             services.AddSingleton(RequestIdentityVerifier.FromKeys(options.IdentityKeys));
@@ -54,14 +56,45 @@ public static class RestateServiceCollectionExtensions
         ServiceDefinition[] definitions
     )
     {
-        var registry = new ServiceRegistry();
-        foreach (var def in definitions)
-            registry.Register(def);
-        registry.Freeze();
-
-        services.AddSingleton(registry);
-        services.TryAddSingleton<InvocationHandler>();
+        AddDefinitions(services, definitions);
 
         return services;
+    }
+
+    /// <summary>
+    ///     Turns on in the telemetry options of an earlier call what these turn on. Returns false when
+    ///     there are none, or when a factory creates them.
+    /// </summary>
+    internal static bool TryMergeTelemetry(IServiceCollection services, RestateTelemetryOptions telemetry)
+    {
+        if (FindInstance<RestateTelemetryOptions>(services) is not { } earlier)
+            return false;
+
+        earlier.EnableOperationActivities |= telemetry.EnableOperationActivities;
+        return true;
+    }
+
+    /// <summary>
+    ///     Replaces the registry with one that also holds <paramref name="definitions" />. They take the
+    ///     place of earlier ones with the same name, so that a test can replace a service of the app.
+    /// </summary>
+    private static void AddDefinitions(IServiceCollection services, IEnumerable<ServiceDefinition> definitions)
+    {
+        var added = definitions.Distinct().ToList();
+        var names = added.Select(definition => definition.Name).ToHashSet(StringComparer.Ordinal);
+        var earlier = FindInstance<ServiceRegistry>(services)?.Services ?? [];
+        var registry = new ServiceRegistry();
+        foreach (var definition in earlier.Where(definition => !names.Contains(definition.Name)).Concat(added))
+            registry.Register(definition);
+        registry.Freeze();
+
+        services.Replace(ServiceDescriptor.Singleton(registry));
+        services.TryAddSingleton<InvocationHandler>();
+    }
+
+    private static T? FindInstance<T>(IServiceCollection services) where T : class
+    {
+        return services.LastOrDefault(service => service.ServiceType == typeof(T) && !service.IsKeyedService)
+            ?.ImplementationInstance as T;
     }
 }
