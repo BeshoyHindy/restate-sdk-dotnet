@@ -19,14 +19,25 @@ internal static class HandlerWait
     {
         return operation.IsCompletedSuccessfully
             ? new ValueTask<T>(operation)
-            : new ValueTask<T>(new HandlerWait<T>(operation), 0);
+            : new ValueTask<T>(new HandlerWait<T>(operation.Observed()), 0);
+    }
+
+    /// <summary>Hands out the result of a typed future as an object.</summary>
+    public static ValueTask<object?> Untyped<T>(ValueTask<T> operation)
+    {
+        return Of(Box(operation));
+
+        static async ValueTask<object?> Box(ValueTask<T> operation)
+        {
+            return await operation.ConfigureAwait(false);
+        }
     }
 
     public static ValueTask OfVoid(ValueTask<bool> operation)
     {
         return operation.IsCompletedSuccessfully
             ? ValueTask.CompletedTask
-            : new ValueTask(new HandlerWait<bool>(operation.AsTask()), 0);
+            : new ValueTask(new HandlerWait<bool>(operation.AsTask().Observed()), 0);
     }
 }
 

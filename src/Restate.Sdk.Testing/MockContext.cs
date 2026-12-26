@@ -686,7 +686,7 @@ public sealed class MockContext : Context
 
         public EagerFuture(Task<T> task)
         {
-            _task = task;
+            _task = task.Observed();
         }
 
         public ValueTask<T> GetResult()
@@ -694,9 +694,9 @@ public sealed class MockContext : Context
             return new ValueTask<T>(_task);
         }
 
-        async ValueTask<object?> IDurableFuture.GetResult()
+        ValueTask<object?> IDurableFuture.GetResult()
         {
-            return await _task.ConfigureAwait(false);
+            return HandlerWait.Untyped(GetResult());
         }
 
         public string? InvocationId => null;

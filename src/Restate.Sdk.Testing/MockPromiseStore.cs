@@ -1,4 +1,5 @@
 using System.Runtime.ExceptionServices;
+using Restate.Sdk.Internal;
 
 namespace Restate.Sdk.Testing;
 
@@ -41,7 +42,7 @@ internal sealed class MockPromiseStore
         if (_resolved.TryGetValue(name, out var value))
             return new ValueTask<T>((T)value!);
         if (_rejected.TryGetValue(name, out var reason))
-            return ValueTask.FromException<T>(new TerminalException(reason));
+            return new ValueTask<T>(Task.FromException<T>(new TerminalException(reason)).Observed());
 
         if (!_pending.TryGetValue(name, out var tcs))
         {
@@ -58,7 +59,7 @@ internal sealed class MockPromiseStore
             }
 
             return (T)t.Result!;
-        }, TaskScheduler.Default));
+        }, TaskScheduler.Default).Observed());
     }
 
     public ValueTask<T?> PeekPromise<T>(string name)

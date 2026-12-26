@@ -182,6 +182,17 @@ internal sealed class ServerJournal
         });
     }
 
+    /// <summary>Completes the last call with a failure.</summary>
+    public Frame FailCall(string message)
+    {
+        return Add(MessageType.CallCompletion, new Gen.NotificationTemplate
+        {
+            CompletionId = Gen.CallCommandMessage.Parser.ParseFrom(Last(MessageType.CallCommand).Payload)
+                .ResultCompletionId,
+            Failure = new Gen.Failure { Code = 500, Message = message }
+        });
+    }
+
     /// <summary>Resolves an awakeable; the first one a handler creates has index 17.</summary>
     public Frame ResolveAwakeable(uint index, string value)
     {

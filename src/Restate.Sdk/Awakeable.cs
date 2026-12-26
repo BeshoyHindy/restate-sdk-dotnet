@@ -46,9 +46,9 @@ public readonly record struct Awakeable<T> : IDurableFuture<T>, IArrivalOrderedF
         return Future.GetResult();
     }
 
-    async ValueTask<object?> IDurableFuture.GetResult()
+    ValueTask<object?> IDurableFuture.GetResult()
     {
-        return await GetResult().ConfigureAwait(false);
+        return HandlerWait.Untyped(GetResult());
     }
 
     // Forwarded so that an awakeable handed straight to a combinator is ranked by the position

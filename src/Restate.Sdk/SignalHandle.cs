@@ -37,9 +37,9 @@ public readonly record struct SignalHandle<T>(int Index, IDurableFuture<T> Futur
         return Future.GetResult();
     }
 
-    async ValueTask<object?> IDurableFuture.GetResult()
+    ValueTask<object?> IDurableFuture.GetResult()
     {
-        return await GetResult().ConfigureAwait(false);
+        return HandlerWait.Untyped(GetResult());
     }
 
     // Forwarded so that a handle handed straight to a combinator is ranked by the position the
