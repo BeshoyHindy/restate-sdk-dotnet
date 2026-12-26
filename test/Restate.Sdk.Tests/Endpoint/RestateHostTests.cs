@@ -56,6 +56,29 @@ public class RestateHostTests
         Assert.Equal(TimeSpan.FromSeconds(30), limits.Http2.KeepAlivePingDelay);
     }
 
+    [Fact]
+    public async Task MapRestate_WithoutAddRestate_NamesTheMissingCall()
+    {
+        await using var app = WebApplication.CreateSlimBuilder().Build();
+
+        AssertNamesTheMissingCall(Assert.Throws<InvalidOperationException>(() => app.MapRestate()));
+    }
+
+    [Fact]
+    public void BuildAot_WithoutAddRestateGenerated_NamesTheMissingCall()
+    {
+        AssertNamesTheMissingCall(Assert.Throws<InvalidOperationException>(
+            () => RestateHost.CreateBuilder().BuildAot(_ => { })));
+    }
+
+    private static void AssertNamesTheMissingCall(InvalidOperationException error)
+    {
+        Assert.Equal(
+            "MapRestate found no Restate services. Before you build the app, call builder.Services.AddRestate(...), or " +
+            "AddRestateGenerated(...) for Native AOT.",
+            error.Message);
+    }
+
     private static WebApplication Build(bool aot)
     {
         var builder = RestateHost.CreateBuilder();

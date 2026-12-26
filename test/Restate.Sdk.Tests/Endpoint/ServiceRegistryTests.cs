@@ -214,7 +214,27 @@ public class ServiceRegistryTests
         Assert.Equal(expected, Assert.Throws<InvalidOperationException>(
             ServiceDefinitionRegistry.Get<RecordService>).Message);
     }
+
+    [Theory]
+    [InlineData(typeof(UnmarkedService))]
+    [InlineData(typeof(UnmarkedDerivedService))]
+    public void ServiceWithoutItsAttribute_IsRefusedWithTheAttributesToChooseFrom(Type type)
+    {
+        var error = Assert.Throws<InvalidOperationException>(() => ServiceRegistry.FromTypes([type]));
+
+        Assert.Equal(
+            $"The class '{type.FullName}' is not a Restate service, because it has no [Service], [VirtualObject] or " +
+            "[Workflow] of its own. Put one of them on the class, and [Handler] on its methods.",
+            error.Message);
+    }
 }
+
+public class UnmarkedService
+{
+    public Task Work(Context ctx) => Task.CompletedTask;
+}
+
+public class UnmarkedDerivedService : GreeterService;
 
 [Service]
 public record RecordService
