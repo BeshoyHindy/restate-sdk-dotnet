@@ -8,7 +8,10 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Http.Timeouts;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Restate.Sdk.Hosting;
 using Restate.Sdk.Internal.Protocol;
@@ -169,6 +172,47 @@ public class KestrelInvocationTests
         Assert.Equal([MessageType.OutputCommand, MessageType.End], await InvokeAsync(client, "Length", "x"));
     }
 
+    // An app that calls UseRouting itself can place it after the timeouts.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Invoke_LongerThanTheDefaultRequestTimeout_CompletesTheInvocation(bool routingIsLast)
+    {
+        await using var app = await StartAsync(
+            configureServices: services => services.AddRequestTimeouts(timeouts =>
+                timeouts.DefaultPolicy = new RequestTimeoutPolicy { Timeout = TimeSpan.FromMilliseconds(100) }),
+            configureApp: app =>
+            {
+                app.UseRequestTimeouts();
+                if (routingIsLast)
+                    app.UseRouting();
+            });
+        using var client = CreateClient(app);
+
+        var frames = await InvokeAsync(client, "Wait", 1000);
+
+        Assert.Equal([MessageType.OutputCommand, MessageType.End], frames);
+    }
+
+    [Fact]
+    public async Task Invoke_LongerThanARequestTimeoutSetForTheseRoutes_EndsTheAttempt()
+    {
+        await using var app = await StartAsync(
+            configureServices: services => services.AddRequestTimeouts(),
+            configureApp: app => app.UseRequestTimeouts(),
+            mapTo: app =>
+            {
+                var group = app.MapGroup("");
+                group.WithRequestTimeout(TimeSpan.FromMilliseconds(100));
+                return group;
+            });
+        using var client = CreateClient(app);
+
+        var frames = await InvokeAsync(client, "Wait", 10_000);
+
+        Assert.Equal([MessageType.Error, MessageType.End], frames);
+    }
+
     private static (bool On, int IdleSeconds) ReadKeepAlive(Socket socket)
     {
         return ((int)socket.GetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive)! != 0,
@@ -180,7 +224,10 @@ public class KestrelInvocationTests
         Action? onInvocationDone = null,
         Action<Socket>? onConnection = null,
         HttpProtocols protocol = HttpProtocols.Http2,
-        string? unixSocket = null)
+        string? unixSocket = null,
+        Action<IServiceCollection>? configureServices = null,
+        Action<WebApplication>? configureApp = null,
+        Func<WebApplication, IEndpointRouteBuilder>? mapTo = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.ConfigureKestrel(options =>
@@ -202,6 +249,7 @@ public class KestrelInvocationTests
             }
         });
         builder.Services.AddRestate(options => options.AddService<KestrelInvocationService>());
+        configureServices?.Invoke(builder.Services);
 
         var app = builder.Build();
         app.Use(async (context, next) =>
@@ -209,7 +257,8 @@ public class KestrelInvocationTests
             await next(context);
             onInvocationDone?.Invoke();
         });
-        app.MapRestate();
+        configureApp?.Invoke(app);
+        (mapTo?.Invoke(app) ?? app).MapRestate();
         app.MapPost("/other", (HttpRequest request) => request.Body.CopyToAsync(Stream.Null));
         await app.StartAsync();
         return app;
