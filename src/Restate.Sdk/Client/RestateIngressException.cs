@@ -21,8 +21,8 @@ public sealed class RestateIngressException : HttpRequestException
 {
     /// <summary>Creates an ingress exception carrying what the server reported about the failure.</summary>
     /// <param name="message">
-    ///     The error message: the error body's <c>message</c> field, the raw body when it is not
-    ///     JSON, or a description of the status code when the response had no body.
+    ///     The error message: the error body's <c>message</c> field, the first 2000 characters of a
+    ///     body without one, or a description of the status code when the response had no body.
     /// </param>
     /// <param name="statusCode">The HTTP status code of the ingress response.</param>
     /// <param name="errorSource">The Restate error source, or null when the server did not report one.</param>

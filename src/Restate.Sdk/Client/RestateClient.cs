@@ -233,9 +233,23 @@ public sealed class RestateClient : IDisposable
         var message = bodyMessage
                       ?? (string.IsNullOrWhiteSpace(body)
                           ? $"The Restate ingress request failed with status {(int)response.StatusCode} ({response.StatusCode})."
-                          : body);
+                          : Shorten(body));
 
         throw new RestateIngressException(message, response.StatusCode, headerSource ?? bodySource, code);
+    }
+
+    /// <summary>
+    ///     The start of a text that is not from Restate, such as the error page of a gateway. Programs log
+    ///     the message of an exception, so its size must have a limit.
+    /// </summary>
+    private static string Shorten(string body)
+    {
+        const int limit = 2000;
+        if (body.Length <= limit)
+            return body;
+
+        var end = char.IsHighSurrogate(body[limit - 1]) ? limit - 1 : limit;
+        return $"{body.AsSpan(0, end)}... (the text has {body.Length} characters)";
     }
 
     /// <summary>
