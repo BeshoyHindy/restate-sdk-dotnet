@@ -310,13 +310,13 @@ ctx.Console.Log("working");
 
 In a console project, `LogInformation` needs `using Microsoft.Extensions.Logging;`.
 
-`ctx.Random` is for ids and keys, not for secrets.
+`ctx.Random` is for ids and keys, not for secrets. Use it outside of `Run`. Later attempts do not run the code of a finished step, so the values you take after that step would change.
 
 ## About the invocation
 
 `ctx.InvocationId` is the id you see in the Restate UI. `ctx.Headers` holds the request headers. Names match in upper and lower case: `X-Tenant` finds `x-tenant`.
 
-`ctx.Aborted` is cancelled when the connection of this attempt closes. Cancelling the invocation does not trigger it. Inside `Run`, use the token of the run.
+`ctx.Aborted` is cancelled when the connection of this attempt closes. Cancelling the invocation does not trigger it. Inside `Run`, use the token of the run. With a `RetryPolicy` there is no such token, so use `ctx.Aborted` there.
 
 ## JSON
 
