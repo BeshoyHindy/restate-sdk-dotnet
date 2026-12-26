@@ -177,9 +177,9 @@ using Restate.Sdk;
 
 public static class Steps
 {
-    public static async ValueTask<string> NewOrderNumber(this IContext ctx)
+    public static async ValueTask<string> ReadMachineName(this IContext ctx)
     {
-        return await ctx.Run("create order number", () => $"order-{Guid.NewGuid():N}");
+        return await ctx.Run("read machine name", () => Environment.MachineName);
     }
 
     public static async ValueTask<int> Increase(this IObjectContext ctx, StateKey<int> counter)

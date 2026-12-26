@@ -1,8 +1,8 @@
 # Scope and limit key
 
-A **scope** is a named server-side concurrency limit. An invocation sent into a scope runs under
-the limit configured for that scope on the Restate server, so a slow dependency behind one scope
-cannot drain the capacity every other handler shares.
+A **scope** is a named group of invocations. A rule on the Restate server limits how many of them run
+at the same time, so a slow dependency behind one scope cannot drain the capacity every other handler
+shares. **Without a rule, nothing is limited**: see [Set the limit](#set-the-limit).
 
 A **limit key** narrows that limit further, to the invocations inside the scope that share the same
 key — one tenant, one customer, one device. The scope caps the total; the limit key caps each
@@ -11,6 +11,25 @@ tenant's share of it.
 Both are optional. Set them for each call or send with `CallOptions` and `SendOptions`.
 
 The services and types in the examples are on [this page](example-services.md).
+
+**The same key in another scope is another object.** A virtual object `Counter` with the key `k1` has one
+state without a scope and another state in the scope `pricing`. The same is true for a workflow. An
+idempotency key also counts only inside its scope. If you add a scope to the calls of an object that has
+state, they reach a new, empty object.
+
+## Set the limit
+
+Give the scope a rule with the `restate` command, which is also in the Docker image of the server. With
+the container from the README:
+
+```bash
+docker exec restate restate --yes rules set "pricing" --concurrency 50
+docker exec restate restate --yes rules set "pricing/*" --concurrency 5
+```
+
+The first rule lets 50 invocations run in the scope `pricing`. The second one lets 5 run for each limit
+key in it. The [Restate documentation](https://docs.restate.dev/services/flow-control) describes the
+other patterns, and how to list, disable and delete rules.
 
 ## Setting them on a call or a send
 

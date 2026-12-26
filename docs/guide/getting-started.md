@@ -4,7 +4,7 @@ This page starts where the [README](https://github.com/BeshoyHindy/restate-sdk-d
 
 ## See a retry
 
-1. Replace the content of `Program.cs`. The handler stores an id in a step, and then fails.
+1. Replace the content of `Program.cs`. The handler draws a number in a step, and then fails.
 
    ```csharp
    using Restate.Sdk;
@@ -21,8 +21,8 @@ This page starts where the [README](https://github.com/BeshoyHindy/restate-sdk-d
        [Handler]
        public async Task<string> Greet(Context ctx, string name)
        {
-           var id = await ctx.Run("create id", () => Guid.NewGuid());
-           Console.WriteLine($"The id is {id}");
+           var number = await ctx.Run("draw number", () => Random.Shared.Next(1, 1000));
+           Console.WriteLine($"The number is {number}");
 
            throw new InvalidOperationException("The printer is on fire.");
        }
@@ -37,17 +37,19 @@ This page starts where the [README](https://github.com/BeshoyHindy/restate-sdk-d
    curl localhost:8080/restate/call/Greeter/Greet -H 'content-type: application/json' -d '"World"'
    ```
 
-4. Look at the first terminal. Each attempt prints the same id. An attempt is one execution of the handler's code, and from the second attempt on `Run` returns the stored id. <http://localhost:9070> shows the invocation, its step and the error.
+4. Look at the first terminal. Each attempt prints the same number. An attempt is one execution of the handler's code, and from the second attempt on `Run` returns the stored number. <http://localhost:9070> shows the invocation, its step and the error.
 
 5. Repair the handler: replace the line with `throw` by this one, and restart the service.
 
    ```text
-   return $"Hello, {name}! Your id is {id}.";
+   return $"Hello, {name}! Your number is {number}.";
    ```
 
-   `curl` gets its answer, with the id from the first attempt.
+   `curl` gets its answer, with the number from the first attempt.
 
-This gives you one rule. Code outside `Run` can run more than once, and it must take the same path each time. So put everything that reads the outside world or changes it into `Run`: HTTP calls, database queries, new ids, the current time. A step can also run twice, if the process stops before Restate has stored its result. So give the systems you call an idempotency key, and take it from `ctx.Random`, which returns the same values on each attempt.
+This gives you one rule. Code outside `Run` can run more than once, and it must take the same path each time. So put everything that reads the outside world or changes it into `Run`: HTTP calls, database queries, the current time.
+
+A step can also run twice, if the process stops before Restate has stored its result. So give the systems you call an idempotency key. Take keys and new ids from `ctx.Random`, outside of `Run`: it returns the same values on each attempt. Do not create them in a step: see [Run a step](durable-building-blocks.md#run-a-step).
 
 By default Restate pauses an invocation after 70 failed attempts, and you can resume it in the UI. To give the caller an error at once, throw a `TerminalException`. See [Errors](errors.md).
 
