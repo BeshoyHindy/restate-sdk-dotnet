@@ -1,5 +1,6 @@
 using System.Net;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.OutputCaching;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -120,6 +121,79 @@ public class EndpointIdentityTests : IAsyncLifetime
         using var response = await client.SendAsync(CreateRequest(HttpMethod.Get, "/discover", signed: true));
 
         Assert.Equal(expected, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("GET", "/discover", HttpStatusCode.OK, "base policy")]
+    [InlineData("GET", "/discover", HttpStatusCode.OK, "base policy, before the routing")]
+    [InlineData("GET", "/discover", HttpStatusCode.OK, "group policy")]
+    [InlineData("GET", "/discover", HttpStatusCode.OK, "group attribute")]
+    [InlineData("POST", "/invoke/Unknown/Handler", HttpStatusCode.NotFound, "base policy")]
+    [InlineData("POST", "/invoke/Unknown/Handler", HttpStatusCode.NotFound, "group policy")]
+    public async Task OutputCacheOfTheApp_NeverAnswersAnUnsignedRequest(
+        string method, string path, HttpStatusCode signedStatus, string cachedBy)
+    {
+        await using var app = await StartCachingAppAsync(_serializedKey, cachedBy);
+        using var client = app.GetTestClient();
+
+        var statuses = new List<HttpStatusCode>();
+        foreach (var signed in new[] { false, true, false, true })
+        {
+            using var response = await client.SendAsync(CreateRequest(new HttpMethod(method), path, signed));
+            statuses.Add(response.StatusCode);
+        }
+
+        Assert.Equal([HttpStatusCode.Unauthorized, signedStatus, HttpStatusCode.Unauthorized, signedStatus], statuses);
+    }
+
+    [Fact]
+    public async Task Discover_OutputCacheOfTheApp_EachRequestGetsTheVersionItAccepts()
+    {
+        await using var app = await StartCachingAppAsync(identityKey: null, "base policy");
+        using var client = app.GetTestClient();
+
+        foreach (var version in new[] { "v4", "v1" })
+        {
+            var mediaType = $"application/vnd.restate.endpointmanifest.{version}+json";
+            using var request = CreateRequest(HttpMethod.Get, "/discover", signed: false);
+            request.Headers.Accept.ParseAdd(mediaType);
+            using var response = await client.SendAsync(request);
+
+            Assert.Equal(mediaType, response.Content.Headers.ContentType?.MediaType);
+        }
+    }
+
+    /// <summary>An app whose output cache keeps every answer, also those to POST requests and errors.</summary>
+    private static async Task<WebApplication> StartCachingAppAsync(string? identityKey, string cachedBy)
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddOutputCache(options =>
+        {
+            if (cachedBy == "base policy")
+                options.AddBasePolicy(new CacheEverythingPolicy());
+            if (cachedBy == "base policy, before the routing")
+                options.AddBasePolicy(policy => policy.Cache());
+        });
+        builder.Services.AddRestate(opts =>
+        {
+            opts.AddService<GreeterService>();
+            if (identityKey is not null)
+                opts.WithIdentityKeys(identityKey);
+        });
+
+        var app = builder.Build();
+        app.UseOutputCache();
+        if (cachedBy == "base policy, before the routing")
+            app.UseRouting();
+        var group = app.MapGroup("");
+        if (cachedBy == "group policy")
+            group.CacheOutput(new CacheEverythingPolicy());
+        if (cachedBy == "group attribute")
+            group.WithMetadata(new OutputCacheAttribute { Duration = 60 });
+        group.MapRestate();
+        await app.StartAsync();
+        return app;
     }
 
     [Fact]
@@ -285,5 +359,28 @@ public class EndpointIdentityTests : IAsyncLifetime
             CreateRequest(HttpMethod.Post, "/invoke/Unknown/Handler", signed: false));
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+}
+
+file sealed class CacheEverythingPolicy : IOutputCachePolicy
+{
+    public ValueTask CacheRequestAsync(OutputCacheContext context, CancellationToken cancellation)
+    {
+        context.EnableOutputCaching = true;
+        context.AllowCacheLookup = true;
+        context.AllowCacheStorage = true;
+        context.ResponseExpirationTimeSpan = TimeSpan.FromMinutes(1);
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask ServeFromCacheAsync(OutputCacheContext context, CancellationToken cancellation)
+    {
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask ServeResponseAsync(OutputCacheContext context, CancellationToken cancellation)
+    {
+        context.AllowCacheStorage = true;
+        return ValueTask.CompletedTask;
     }
 }
