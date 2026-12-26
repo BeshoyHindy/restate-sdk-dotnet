@@ -25,6 +25,8 @@ await RestateHost.CreateBuilder()
 
 The port is 9080 if you do not set it. `WithPort(0)` takes a free port, for example in a test. After `StartAsync` on the built app, its `Urls` show which one.
 
+`RestateHost` listens on every network address of the computer, and `ASPNETCORE_URLS` does not change that. So others in your network can [run your handlers](request-identity.md#what-a-caller-can-do-without-keys). Set identity keys, or close the port in the firewall. To choose the address yourself, use ASP.NET Core as below.
+
 ## ASP.NET Core
 
 ```csharp
@@ -110,7 +112,7 @@ A handler can wait for minutes, and a journal can be large. So `MapRestate` turn
 
 `MapRestate` also turns on TCP keep-alive for the connections of Restate, unless your app already did. If the network drops an idle connection silently, the handlers that wait on it end after about a minute, on systems that accept these settings.
 
-If others than Restate can reach the app, set up [Request identity](request-identity.md). Then the SDK refuses their requests before it turns off the limits.
+So without identity keys, one caller can keep requests open and use up the memory of the app. If others than Restate can reach the app, set up [Request identity](request-identity.md). Then the SDK refuses their requests before it turns off the limits.
 
 ## Before you deploy
 

@@ -8,10 +8,55 @@ Verification is opt-in. Configure at least one public key and every request to `
 An Endpoint started without keys logs one warning saying so (event id 15, category
 `Restate.Endpoint`), so an unverified deployment shows up in its startup log.
 
+## What a caller can do without keys
+
+Everybody who can reach an Endpoint without keys can:
+
+- see the names of your services and handlers at `/discover`;
+- run any handler, also one with `IngressPrivate`, with any input, key and state. This does not go
+  through Restate, so the handler can run at the same time as an invocation for the same key;
+- keep requests open for as long as they like, and send so many messages that your service has no
+  memory left. The SDK turns off the [limits of Kestrel](hosting.md#limits-of-kestrel) for invocations.
+
+So configure keys, or let nobody but Restate reach the service, for example with a private network.
+
+## Make a key for the Restate server
+
+A Restate server signs its requests only when it has a private key. By default it has none. Restate
+Cloud makes the key for you: see [Security](https://docs.restate.dev/services/security) in the
+Restate documentation.
+
+1. Make a private key.
+
+   ```shell
+   docker run --rm -v "${PWD}:/key" alpine/openssl genpkey -algorithm ed25519 -out /key/private-key.pem
+   ```
+
+   Whoever has this file can sign requests, so keep it like a password.
+
+2. Start the server with the key.
+
+   ```shell
+   docker run -d --rm --name restate -p 8080:8080 -p 9070:9070 -v "${PWD}/private-key.pem:/private-key.pem:ro" -e RESTATE_WORKER__INVOKER__REQUEST_IDENTITY_PRIVATE_KEY_PEM_FILE=/private-key.pem --add-host host.docker.internal:host-gateway docker.restate.dev/restatedev/restate:latest
+   ```
+
+   Use the version that you already run instead of `latest`. Without Docker, set the same variable to the path of the file before you run `restate-server`.
+   Before Restate 1.7, the name of the variable is `RESTATE_REQUEST_IDENTITY_PRIVATE_KEY_PEM_FILE`.
+
+3. Read the public key in the log of the server.
+
+   ```shell
+   docker logs restate
+   ```
+
+   ```text
+   Loaded request identity key
+     kid: "publickeyv1_kgERWXbLfq6MHcWLd86a5dpmSvM86QhQrQjL2gGPbnD"
+   ```
+
 ## Configure the keys
 
-`restate-server` prints the public half of its request-signing key on startup, as a
-`publickeyv1_<base58>` string. Hand that value to the Endpoint.
+Give the public key to the Endpoint.
 
 Self-hosted:
 
@@ -94,12 +139,21 @@ are all rejected. The JWT then has to satisfy all of the following.
 - The header's `kid` matches one of the configured keys. The `kid` is the *full* serialized key,
   `publickeyv1_` prefix included.
 - The Ed25519 signature verifies against that key.
-- The payload carries both `exp` and `nbf`, and they bracket the current time. There is no
-  clock-skew allowance, so the Endpoint's clock has to track the Restate server's.
+- The payload carries both `exp` and `nbf`, and they bracket the current time. Restate makes a token
+  valid from 60 seconds before to 60 seconds after it signs, and the SDK allows nothing more. So the
+  clocks of the two computers may differ by at most 60 seconds. To change both sides of this window,
+  set `RESTATE_WORKER__INVOKER__REQUEST_IDENTITY_EXPIRATION` on the server, for example to `2m`.
+  This needs Restate 1.7 or later.
 - The payload's `aud` is the path of the request without your prefix (see below). A
   single-element array is accepted; a multi-element `aud` is not.
 
 A token that cannot be read fails the check. The check never throws.
+
+## What the signature does not cover
+
+The token names the handler, but not the body of the request. Whoever reads a token can call that
+handler with any body, as often as they like, until the token expires. So use TLS between Restate and
+your service when others can read the traffic, and keep the header `x-restate-jwt-v1` out of your logs.
 
 ## What a refused caller sees
 
