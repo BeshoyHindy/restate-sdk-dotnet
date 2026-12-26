@@ -383,6 +383,60 @@ public class RestateClientTests
         Assert.Equal("hello Ada", response.Message);
     }
 
+    /// <summary>A typed client is created for every request, so it must not build the JSON metadata each time.</summary>
+    [Fact]
+    public void Reflection_ClientsWithOptionsButDefaultJson_ShareTheirMetadata()
+    {
+        using var first = CreateAdminCapableClient().Client;
+        using var second = CreateAdminCapableClient().Client;
+
+        Assert.Same(first.GetReflectionJsonOptions(), second.GetReflectionJsonOptions());
+    }
+
+    [Fact]
+    public async Task Reflection_JsonOptionsChangedAfterTheClientWasCreated_Apply()
+    {
+        var options = new RestateClientOptions();
+        var (client, handler) = CreateClient(options);
+        handler.ResponseBody = """{"invocationId":"inv-1"}""";
+
+        options.JsonSerializerOptions.PropertyNamingPolicy = null;
+        await client.Service("Greeter").Send("Greet", new GreetRequest("Ada"));
+
+        Assert.Equal("""{"Name":"Ada"}""", handler.LastRequestBody);
+    }
+
+    [Fact]
+    public async Task Reflection_JsonOptionsChangedAfterTheFirstCall_Throw()
+    {
+        var options = new RestateClientOptions();
+        var (client, handler) = CreateClient(options);
+        handler.ResponseBody = """{"invocationId":"inv-1"}""";
+        await client.Service("Greeter").Send("Greet", new GreetRequest("Ada"));
+
+        Assert.Throws<InvalidOperationException>(() => options.JsonSerializerOptions.PropertyNamingPolicy = null);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Reflection_JsonOptionsReplacedForTheNextClient_LeaveTheFirstAlone(bool setBefore)
+    {
+        var options = new RestateClientOptions();
+        if (setBefore)
+            options.JsonSerializerOptions = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+        var (first, firstHandler) = CreateClient(options);
+        options.JsonSerializerOptions = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseUpper };
+        var (second, secondHandler) = CreateClient(options);
+        firstHandler.ResponseBody = secondHandler.ResponseBody = """{"INVOCATION_ID":"inv-1","invocationId":"inv-1"}""";
+
+        await first.Service("Greeter").Send("Greet", new GreetRequest("Ada"));
+        await second.Service("Greeter").Send("Greet", new GreetRequest("Ada"));
+
+        Assert.Equal("""{"name":"Ada"}""", firstHandler.LastRequestBody);
+        Assert.Equal("""{"NAME":"Ada"}""", secondHandler.LastRequestBody);
+    }
+
     [Fact]
     public async Task Reflection_CustomJsonOptions_ApplyToSendRequest()
     {
