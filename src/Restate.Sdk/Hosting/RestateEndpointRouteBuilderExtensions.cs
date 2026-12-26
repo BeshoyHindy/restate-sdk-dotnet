@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Connections.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Server.Kestrel.Core.Features;
 using Microsoft.Extensions.DependencyInjection;
@@ -161,6 +162,7 @@ public static class RestateEndpointRouteBuilderExtensions
                 dataRate.MinDataRate = null;
             if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } bodySize)
                 bodySize.MaxRequestBodySize = null;
+            DisableDefaultRequestTimeout(context);
 
             EnableTcpKeepAlive(context);
 
@@ -203,6 +205,21 @@ public static class RestateEndpointRouteBuilderExtensions
         });
 
         return endpoints;
+    }
+
+    /// <summary>
+    ///     Turns off the default request timeout of the app, for the same reason. A timeout that the app set
+    ///     for these routes stays.
+    /// </summary>
+    private static void DisableDefaultRequestTimeout(HttpContext context)
+    {
+        if (context.Features.Get<IHttpRequestTimeoutFeature>() is not { } timeout)
+            return;
+
+        var metadata = context.GetEndpoint()?.Metadata;
+        if (metadata?.GetMetadata<RequestTimeoutPolicy>() is null &&
+            metadata?.GetMetadata<RequestTimeoutAttribute>() is null)
+            timeout.DisableTimeout();
     }
 
     /// <summary>
