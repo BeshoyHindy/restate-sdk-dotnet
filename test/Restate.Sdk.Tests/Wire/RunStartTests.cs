@@ -219,9 +219,55 @@ public class RunStartTests(WireHost host) : IClassFixture<WireHost>
         });
 
         using var attempt = await host.OpenAsync(journal).WaitAsync(Patience);
-        await attempt.UntilAsync(MessageType.SetStateCommand);
-        await attempt.UntilAsync(MessageType.CompleteAwakeableCommand);
-        await attempt.UntilAsync(MessageType.RunCommand);
+        await attempt.UntilAsync(MessageType.SetStateCommand).WaitAsync(Patience);
+        await attempt.UntilAsync(MessageType.CompleteAwakeableCommand).WaitAsync(Patience);
+        await attempt.UntilAsync(MessageType.RunCommand).WaitAsync(Patience);
+        Assert.False(journal.HasRunResult);
+
+        mayEnd.SetResult();
+        Assert.Equal("output \"done\"", await attempt.FinishAsync());
+    }
+
+    /// <summary>What another branch or the handler itself writes after the start of a step does not wait for its end.</summary>
+    [Theory]
+    [InlineData("before the await")]
+    [InlineData("during the await")]
+    public async Task CommandWrittenAfterAStepStarted_IsSentWhileTheStepExecutes(string when)
+    {
+        var mayEnd = NewSignal();
+        var awaiting = NewSignal();
+        var journal = WireHost.KeyedInvocation(async ctx =>
+        {
+            var step = ctx.Run("slow", async () =>
+            {
+                await mayEnd.Task;
+                return 1;
+            });
+            if (when == "before the await")
+            {
+                ctx.Set(new StateKey<int>("count"), 1);
+                await step;
+            }
+            else
+            {
+                var branch = Task.Run(async () =>
+                {
+                    await awaiting.Task;
+                    await Task.Delay(50); // Time for the handler to wait.
+                    ctx.Set(new StateKey<int>("count"), 1);
+                });
+                var waiting = step.AsTask();
+                awaiting.SetResult();
+                await waiting;
+                await branch;
+            }
+
+            return "done";
+        });
+
+        using var attempt = await host.OpenAsync(journal).WaitAsync(Patience);
+        await attempt.UntilAsync(MessageType.RunCommand).WaitAsync(Patience);
+        await attempt.UntilAsync(MessageType.SetStateCommand).WaitAsync(Patience);
         Assert.False(journal.HasRunResult);
 
         mayEnd.SetResult();
