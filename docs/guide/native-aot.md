@@ -44,6 +44,8 @@ A native program starts fast and needs no .NET runtime. It also has no reflectio
    internal partial class AppJsonContext : JsonSerializerContext;
    ```
 
+   Keep the line with `JsonSerializerDefaults.Web`. Without it the names in the JSON change from `name` to `Name`, and values that are stored already read as empty, without an error.
+
 3. Publish.
 
    ```bash

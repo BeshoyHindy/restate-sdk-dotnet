@@ -17,9 +17,10 @@ var page = await ctx.Run("load page", () => http.GetStringAsync("https://example
 var id = await ctx.Run("create id", () => Guid.NewGuid());
 ```
 
-Your code returns a value, a `Task` or a `ValueTask`. On the attempt that runs your code you get the object it returned. On later attempts you get a copy, read from the journal as JSON. So the type must survive a round trip through JSON:
+Your code returns a value, a `Task` or a `ValueTask`. On the attempt that runs your code you get the object it returned. On later attempts you get a copy, read from the journal as [JSON](#json). A record of simple values survives this, such as numbers, text, dates and lists. With other types, later attempts can go on with another value, and nothing reports it:
 
-- Properties are stored, also when they are null. Public fields are not.
+- Properties are stored, also when they are null. Public fields are not, and a property with `private set` gets its initial value when it is read.
+- `object` comes back as a `JsonElement`, and a `Stack<T>` in reverse order.
 - A value tuple works: `(42, "order")` is stored as `{"item1":42,"item2":"order"}`.
 
 The overload with a parameter gives your code a cancellation token and a logger. They come from the [`IRunContext`](../api/Restate.Sdk.IRunContext.yml).
@@ -57,6 +58,8 @@ var count = await ctx.Call<int>("CounterObject", "my-counter", "Add", 1);
 var greeting = await ctx.Call<string, string>("GreeterService", "Greet", "Alice");
 var entry = await ctx.Call<string, string>("JournalObject", "Append", "a line", key: "journal-1");
 ```
+
+A handler that returns nothing, or null, gives you null. If you ask for an `int`, you get 0, so ask for `int?` when that makes a difference.
 
 `CallOptions` adds an idempotency key: two calls with the same key start one invocation. It also carries a [scope and a limit key](scope-and-limit-key.md).
 
@@ -283,3 +286,41 @@ In a console project, `LogInformation` needs `using Microsoft.Extensions.Logging
 `ctx.InvocationId` is the id you see in the Restate UI. `ctx.Headers` holds the request headers. Names match in upper and lower case: `X-Tenant` finds `x-tenant`.
 
 `ctx.Aborted` is cancelled when the connection of this attempt closes. Cancelling the invocation does not trigger it. Inside `Run`, use the token of the run.
+
+## JSON
+
+Inputs, results, state and all other values are JSON. By default:
+
+| In C# | In JSON |
+|---|---|
+| Property `Name` | `name`. Upper and lower case count: `Name` in the JSON is ignored |
+| Property that the JSON does not have | null, 0 or `false`, also for a `string` that cannot be null |
+| Enum | Its number |
+
+An enum value keeps its number in the state and the journal. So add new members at the end, or [store the names](https://learn.microsoft.com/dotnet/standard/serialization/system-text-json/customize-properties#enums-as-strings).
+
+To change this, call `JsonSerde.Configure` before you build the host, or on AWS Lambda in `Register`. Your editor may not suggest the method. This example ignores upper and lower case, writes enums as names, and refuses JSON without all the values of a record:
+
+```csharp
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Restate.Sdk;
+using Restate.Sdk.Hosting;
+
+JsonSerde.Configure(new JsonSerializerOptions(JsonSerializerDefaults.Web)
+{
+    Converters = { new JsonStringEnumConverter() },
+    RespectRequiredConstructorParameters = true,
+    RespectNullableAnnotations = true,
+});
+
+await RestateHost.CreateBuilder()
+    .AddService<GreeterService>()
+    .Build()
+    .RunAsync();
+```
+
+- The options hold for all services of the program. `ConfigureHttpJsonOptions` of ASP.NET Core does not change them.
+- They also read what is stored already. If they cannot read a state or a result, Restate retries the handler until you correct the options. If they cannot read an input, [the invocation fails](errors.md#input-that-cannot-be-read).
+- The [client](client.md#json) has its own options. Give it the same ones.
+- A [native program](native-aot.md) sets them on its `JsonSerializerContext`.

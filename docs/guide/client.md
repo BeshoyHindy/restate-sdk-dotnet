@@ -174,7 +174,7 @@ The [ScopedClient sample](https://github.com/BeshoyHindy/restate-sdk-dotnet/tree
 
 ## JSON
 
-The client writes and reads JSON with camel-case names, like your handlers do by default. To match a service with other settings, set them on the client.
+The client writes and reads JSON with camel-case names, like your handlers do by default. If your service has [other settings](durable-building-blocks.md#json), give the client the same ones.
 
 ```csharp fragment
 var options = new RestateClientOptions { JsonSerializerOptions = System.Text.Json.JsonSerializerOptions.Default };
@@ -223,7 +223,7 @@ builder.Services
 
 ## Without the client
 
-Any HTTP program can use the same routes of the ingress. Send the request as JSON, with the header `content-type: application/json`.
+Any HTTP program can use the same routes of the ingress. Send the request as JSON, with the header `content-type: application/json`. For a handler without an input, send neither a body nor this header: Restate refuses them with status 400.
 
 | To | Request |
 |---|---|
