@@ -894,6 +894,50 @@ public class RestateClientTests
         Assert.Null(ex.ErrorCode);
     }
 
+    [Theory]
+    [InlineData("", 2_000, "")]
+    [InlineData("", 2_001, "... (the text has 2001 characters)")]
+    [InlineData("", 5_000_000, "... (the text has 5000000 characters)")]
+    [InlineData("{\"error\":", 3_000, "... (the text has 3009 characters)")]
+    public async Task ErrorResponse_LongBodyThatIsNotFromRestate_IsShortened(string start, int length, string end)
+    {
+        var (client, handler) = CreateClient();
+        handler.ResponseStatusCode = HttpStatusCode.BadGateway;
+        handler.ResponseBody = start + new string('x', length);
+
+        var ex = await Assert.ThrowsAsync<RestateIngressException>(
+            () => client.Service("Greeter").Call("Greet", ClientTestJsonContext.Default.GreetResponse));
+
+        Assert.Equal(handler.ResponseBody[..2_000] + end, ex.Message);
+    }
+
+    [Fact]
+    public async Task ErrorResponse_ShortenedInsideASurrogatePair_KeepsWholeCharacters()
+    {
+        var (client, handler) = CreateClient();
+        handler.ResponseStatusCode = HttpStatusCode.BadGateway;
+        handler.ResponseBody = new string('x', 1_999) + "\U0001F600 and more";
+
+        var ex = await Assert.ThrowsAsync<RestateIngressException>(
+            () => client.Service("Greeter").Call("Greet", ClientTestJsonContext.Default.GreetResponse));
+
+        Assert.StartsWith(new string('x', 1_999) + "... (", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ErrorResponse_LongMessageOfRestate_IsWhole()
+    {
+        var message = new string('x', 10_000);
+        var (client, handler) = CreateClient();
+        handler.ResponseStatusCode = HttpStatusCode.InternalServerError;
+        handler.ResponseBody = $$"""{"message":"{{message}}","code":500}""";
+
+        var ex = await Assert.ThrowsAsync<RestateIngressException>(
+            () => client.Service("Greeter").Call("Greet", ClientTestJsonContext.Default.GreetResponse));
+
+        Assert.Equal(message, ex.Message);
+    }
+
     [Fact]
     public async Task ErrorResponse_EmptyBody_DescribesTheStatusCode()
     {
