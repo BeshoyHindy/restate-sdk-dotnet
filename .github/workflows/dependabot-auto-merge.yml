@@ -25,6 +25,7 @@ jobs:
         id: classify
         env:
           ECOSYSTEM: ${{ steps.metadata.outputs.package-ecosystem }}
+          NAMES: ${{ steps.metadata.outputs.dependency-names }}
           UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
         run: |
           low_risk=false
@@ -41,6 +42,11 @@ jobs:
                  [ "$UPDATE_TYPE" = "version-update:semver-patch" ]; }; then
             low_risk=true
           fi
+
+          # These actions can create a release or get the NuGet key, so a maintainer looks first.
+          case "$NAMES" in
+            *googleapis/release-please-action*|*NuGet/login*) low_risk=false ;;
+          esac
 
           echo "low-risk=$low_risk" >> "$GITHUB_OUTPUT"
 

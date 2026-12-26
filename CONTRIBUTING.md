@@ -123,7 +123,9 @@ The repository uses trunk-based development (GitHub Flow):
 - Dependabot pull requests for minor and patch updates of GitHub Actions, of NuGet
   packages and of the Restate server image in `docker-compose.yml` arm
   auto-merge and land on their own once the required checks pass; major updates are
-  merged by hand. A Dependabot pull request that falls behind `main` is rebased by a
+  merged by hand, and so are updates of the actions that create a release or log in to
+  NuGet. A new version is at least 7 days old when Dependabot proposes it, unless it fixes
+  a known vulnerability. A Dependabot pull request that falls behind `main` is rebased by a
   scheduled workflow, so its armed auto-merge can complete. The auto-merge is performed
   with a dedicated credential rather than the default workflow token, so that the usual
   push checks run on `main` for the merge commit.
