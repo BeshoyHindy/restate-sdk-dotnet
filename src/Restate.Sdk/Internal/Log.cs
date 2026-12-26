@@ -68,6 +68,11 @@ internal static partial class Log
         Message = "The input cannot be read, so the invocation fails: invocationId={InvocationId}")]
     public static partial void InputUnreadable(ILogger logger, Exception exception, string invocationId);
 
+    [LoggerMessage(EventId = 17, Level = LogLevel.Warning,
+        Message = "A request failed the identity check and got 401: {Reason}. " +
+                  "More requests with the same reason are not logged for a minute.")]
+    public static partial void RequestRefused(ILogger logger, string reason);
+
     // --- Protocol diagnostics (Trace level, zero-overhead when disabled) ---
 
     [LoggerMessage(EventId = 100, Level = LogLevel.Trace,

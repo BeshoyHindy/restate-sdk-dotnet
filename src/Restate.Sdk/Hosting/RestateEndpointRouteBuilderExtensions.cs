@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Server.Kestrel.Core.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Restate.Sdk.Client;
 using Restate.Sdk.Internal;
 using Restate.Sdk.Internal.Discovery;
@@ -77,8 +78,10 @@ public static class RestateEndpointRouteBuilderExtensions
 
         // Registered by AddRestate when identity keys are configured; null → no verification.
         var identityVerifier = endpoints.ServiceProvider.GetService<RequestIdentityVerifier>();
-        if (identityVerifier is null && endpoints.ServiceProvider.GetService<ILoggerFactory>() is { } loggerFactory)
-            Log.IdentityVerificationDisabled(loggerFactory.CreateLogger("Restate.Endpoint"));
+        var logger = endpoints.ServiceProvider.GetService<ILoggerFactory>()?.CreateLogger("Restate.Endpoint") ??
+                     NullLogger.Instance;
+        if (identityVerifier is null)
+            Log.IdentityVerificationDisabled(logger);
 
         // Cache the discovery manifest as a byte[] — it never changes after startup.
         // Uses source-generated DiscoveryJsonContext for AOT compatibility.
@@ -88,7 +91,7 @@ public static class RestateEndpointRouteBuilderExtensions
         endpoints.MapGet("/discover", async context =>
         {
             // Identity verification runs before anything else touches the request.
-            if (identityVerifier is not null && !VerifyRequestIdentity(identityVerifier, context, "/discover"))
+            if (identityVerifier is not null && !VerifyRequestIdentity(identityVerifier, logger, context, "/discover"))
             {
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 return;
@@ -115,7 +118,7 @@ public static class RestateEndpointRouteBuilderExtensions
 
             // Identity verification runs before anything else touches the request.
             if (identityVerifier is not null &&
-                !VerifyRequestIdentity(identityVerifier, context, $"/invoke/{serviceName}/{handlerName}"))
+                !VerifyRequestIdentity(identityVerifier, logger, context, $"/invoke/{serviceName}/{handlerName}"))
             {
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 return;
@@ -232,19 +235,23 @@ public static class RestateEndpointRouteBuilderExtensions
     ///     exactly the handler that will run.
     /// </summary>
     private static bool VerifyRequestIdentity(
-        RequestIdentityVerifier verifier, HttpContext context, string audience)
+        RequestIdentityVerifier verifier, ILogger logger, HttpContext context, string audience)
     {
         var scheme = context.Request.Headers[RequestIdentityVerifier.SignatureSchemeHeader];
         var token = context.Request.Headers[RequestIdentityVerifier.JwtHeader];
 
         // Repeated identity headers are ambiguous — reject rather than pick one.
-        if (scheme.Count > 1 || token.Count > 1)
-            return false;
+        var refusal = scheme.Count > 1 || token.Count > 1
+            ? IdentityRefusal.RepeatedHeader
+            : verifier.Check(
+                scheme.Count == 1 ? scheme[0] : null,
+                token.Count == 1 ? token[0] : null,
+                audience);
+        if (refusal == IdentityRefusal.None)
+            return true;
 
-        return verifier.Verify(
-            scheme.Count == 1 ? scheme[0] : null,
-            token.Count == 1 ? token[0] : null,
-            audience);
+        verifier.LogRefusal(logger, refusal);
+        return false;
     }
 
     /// <summary>

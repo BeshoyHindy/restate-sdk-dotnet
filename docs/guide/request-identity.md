@@ -101,7 +101,7 @@ are all rejected. The JWT then has to satisfy all of the following.
 
 A token that cannot be read fails the check. The check never throws.
 
-## Rejection is early and silent
+## What a refused caller sees
 
 The identity check runs before the SDK does anything else with the request: before discovery, and
 before it looks for the handler. A request that fails it gets `401 Unauthorized` with an empty body,
@@ -110,6 +110,16 @@ so an unsigned probe cannot tell an existing handler from a missing one: `POST
 
 Repeated identity headers are rejected too. Two `x-restate-signature-scheme` values are ambiguous,
 and the SDK refuses rather than picking one.
+
+Your log says why a request was refused, as a warning with event id 17 in the category
+`Restate.Endpoint`:
+
+```text
+A request failed the identity check and got 401: its token has expired, so compare the clock with that of the Restate server. More requests with the same reason are not logged for a minute.
+```
+
+Each reason is logged at most once a minute, so that nobody can fill your log. The entry never has the
+token. On AWS Lambda you need an [`ILoggerFactory`](lambda.md#logs) to see it.
 
 ## The audience leaves out your prefix
 
@@ -147,8 +157,10 @@ compile-time switch to get wrong.
 
 ## Troubleshooting
 
+Look for event id 17 in the log of your service first. It names the reason.
+
 | Symptom | Likely cause |
 |---------|--------------|
-| Every request is `401`, discovery included | Restate is not signing, or the Endpoint holds the wrong public key |
+| Every request is `401`, discovery included | Restate is not signing, or the Endpoint has the wrong public key |
 | Works for a while, then `401` | Endpoint and server clocks have drifted past the token's `exp` |
 | `ArgumentException` at startup | The key is malformed — check the `publickeyv1_` prefix and that the value was copied whole |
