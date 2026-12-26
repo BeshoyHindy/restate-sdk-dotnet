@@ -47,7 +47,7 @@ This page starts where the [README](https://github.com/BeshoyHindy/restate-sdk-d
 
    `curl` gets its answer, with the id from the first attempt.
 
-This gives you one rule. Code outside `Run` can run more than once, and it must take the same path each time. So put everything that reads the outside world or changes it into `Run`: HTTP calls, database queries, new ids, the current time. A step can also run twice, if the process stops before Restate has stored its result. So give the systems you call an idempotency key.
+This gives you one rule. Code outside `Run` can run more than once, and it must take the same path each time. So put everything that reads the outside world or changes it into `Run`: HTTP calls, database queries, new ids, the current time. A step can also run twice, if the process stops before Restate has stored its result. So give the systems you call an idempotency key, and take it from `ctx.Random`, which returns the same values on each attempt.
 
 By default Restate pauses an invocation after 70 failed attempts, and you can resume it in the UI. To give the caller an error at once, throw a `TerminalException`. See [Errors](errors.md).
 
@@ -59,7 +59,7 @@ A new body for a handler needs a restart only. A new service, a new handler or a
 curl localhost:9070/deployments -H 'content-type: application/json' -d '{"uri": "http://host.docker.internal:9080", "force": true}'
 ```
 
-Use `force` on your own computer only. In production, give each version its own address, so that invocations that have started can finish on the old code. Read [Versioning](https://docs.restate.dev/services/versioning) in the Restate documentation.
+Use `force` on your own computer only. In production, give each version its own address, so that invocations that have started can finish on the old code. On changed code, such an invocation can fail on every attempt with error 570, a journal mismatch. If the new code ends earlier, the invocation succeeds without the rest of the old work, and nothing reports it. Read [Versioning](https://docs.restate.dev/services/versioning) in the Restate documentation.
 
 ## Stop
 

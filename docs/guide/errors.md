@@ -34,6 +34,24 @@ A handler that calls this one gets the same `TerminalException`. A program that 
 
 When you catch errors in a handler, catch `TerminalException` only. Let the others pass, so that Restate can retry.
 
+To go on when a step fails, give the step a [`RetryPolicy`](#limit-the-retries-of-a-step). It then ends with a `TerminalException`, and every later attempt gets the same one.
+
+```csharp fragment
+var http = new HttpClient();
+
+string rates;
+try
+{
+    rates = await ctx.Run("load rates", () => http.GetStringAsync("https://example.com/rates"), RetryPolicy.FixedAttempts(3));
+}
+catch (TerminalException)
+{
+    rates = await ctx.Run("read old rates", () => File.ReadAllTextAsync("rates.json"));
+}
+```
+
+Do not catch the `HttpRequestException` of a step without a policy instead. The next attempt runs that step again. If it works then, the handler takes another path, and the invocation fails on every attempt with error 570, a journal mismatch.
+
 ## Input that cannot be read
 
 When the SDK cannot turn the input into the parameter of the handler, the invocation fails with code 400, and your handler does not run. The caller learns what is wrong, for example:
@@ -75,6 +93,8 @@ var page = await ctx.Run("load page", () => http.GetStringAsync("https://example
 ```
 
 `MaxAttempts` counts the first try. Without `MaxAttempts` and `MaxDuration` the step is repeated for ever. If you set no delays, the first pause is 100 milliseconds, and each one is twice as long as the one before, up to 5 seconds. `RetryPolicy.FixedAttempts(5)` sets the number only, and `RetryPolicy.None` allows one try.
+
+**The policy starts from zero in each attempt.** Restate cuts an attempt off when a step takes longer than the [`InactivityTimeout` and the `AbortTimeout`](service-types.md#options-of-a-handler) together, 11 minutes by default. AWS Lambda does so when the function times out. A policy that needs more time than that never ends, so set a `MaxDuration` well below it.
 
 A step that throws a `TerminalException` is never repeated.
 
@@ -130,6 +150,25 @@ public interface IBookingApi
 You can cancel an invocation in the Restate UI, from another handler with `ctx.CancelInvocation(id)`, or with the [client](client.md#cancel). The next wait in the handler then throws a `TerminalException` with code 409, so the `catch` block above undoes the steps. `Any`, `AllSettled` and `WaitAll` throw it too, after their `RunAsync` futures have ended. Only `Any` still returns when one of those succeeds. Every later wait throws the same error. So does `Send`, although the message goes out, and so does a read of state that is not loaded yet. Use `Run` for the undo steps: it still works. A result that arrived before the cancellation still counts. A call, a sleep or a signal that ends after it throws the 409 on every attempt.
 
 A step that is running is not interrupted: the handler learns of the cancellation when the step is done and it waits again.
+
+`Run` is not a wait. So a cancelled handler that has only steps left ends as a success. To stop between two steps, put `await ctx.Sleep(TimeSpan.Zero)` there: after a cancellation it throws the 409. On AWS Lambda it costs an attempt.
+
+If another handler undoes a step, start it with `_ = ctx.Send(...)`. The message goes out, and this form does not throw.
+
+The handlers that yours has called are not cancelled: they go on. To cancel one too, start it with `Send` and pass the cancellation on.
+
+```csharp fragment
+var sent = await ctx.Send("PricingService", "Quote", new QuoteRequest("tenant-a", "widget", 2));
+try
+{
+    var quote = await ctx.Attach<QuoteReply>(sent.InvocationId);
+}
+catch (TerminalException error) when (error.Code == 409)
+{
+    await ctx.CancelInvocation(sent.InvocationId);
+    throw;
+}
+```
 
 ## Cleanup code
 
