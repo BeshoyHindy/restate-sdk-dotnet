@@ -82,10 +82,10 @@ namespace Restate.Sdk.Internal.Serde
         {
             if (data.IsEmpty)
                 return default!;
-            var reader = new Utf8JsonReader(data);
-            if (_typeInfo is not null)
-                return JsonSerializer.Deserialize(ref reader, _typeInfo)!;
-            return JsonSerializer.Deserialize<T>(ref reader, _options ?? JsonSerializerOptions.Default)!;
+            var json = data.IsSingleSegment ? data.FirstSpan : data.ToArray();
+            return _typeInfo is not null
+                ? JsonSerializer.Deserialize(json, _typeInfo)!
+                : StoredJson.Read<T>(json, _options ?? JsonSerializerOptions.Default);
         }
     }
 }

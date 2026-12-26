@@ -117,9 +117,8 @@ internal static class ServiceDefinitionEmitter
 
             private static object? Read(global::System.Type type, global::System.Buffers.ReadOnlySequence<byte> data)
             {
-                var reader = new global::System.Text.Json.Utf8JsonReader(data);
-                return global::System.Text.Json.JsonSerializer.Deserialize(
-                    ref reader, global::Restate.Sdk.JsonSerde.SerializerOptions.GetTypeInfo(type));
+                var typeInfo = global::Restate.Sdk.JsonSerde.SerializerOptions.GetTypeInfo(type);
+                return global::System.Text.Json.JsonSerializer.Deserialize(Bytes(data), typeInfo);
             }
 
             private static object? ReadOptional(this global::System.Type type, global::System.Buffers.ReadOnlySequence<byte> data)
@@ -140,7 +139,12 @@ internal static class ServiceDefinitionEmitter
 
             private static bool IsNull(global::System.Buffers.ReadOnlySequence<byte> data)
             {
-                return global::System.Text.Encoding.UTF8.GetString(global::System.Buffers.BuffersExtensions.ToArray(data)).Trim(' ', '\t', '\r', '\n') == "null";
+                return global::System.Text.Encoding.UTF8.GetString(Bytes(data)).Trim(' ', '\t', '\r', '\n') == "null";
+            }
+
+            private static global::System.ReadOnlySpan<byte> Bytes(global::System.Buffers.ReadOnlySequence<byte> data)
+            {
+                return data.IsSingleSegment ? data.FirstSpan : global::System.Buffers.BuffersExtensions.ToArray(data);
             }
         """;
 }

@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Threading.Tasks.Sources;
 using Restate.Sdk.Internal.Journal;
+using Restate.Sdk.Internal.Serde;
 using Restate.Sdk.Internal.StateMachine;
 
 namespace Restate.Sdk.Internal;
@@ -327,8 +328,7 @@ internal sealed class DurableFuture<T> : IDurableFuture<T>, IArrivalOrderedFutur
         // JSON document; decode it as default like the synchronous call paths do.
         if (result.Value.IsEmpty)
             return default!;
-        var reader = new Utf8JsonReader(result.Value.Span);
-        return JsonSerializer.Deserialize<T>(ref reader, _jsonOptions!)!;
+        return StoredJson.Read<T>(result.Value.Span, _jsonOptions!);
     }
 
     ValueTask<object?> IDurableFuture.GetResult()
@@ -557,8 +557,7 @@ internal sealed class LazyNotificationFuture<T> : IDurableFuture<T>, IArrivalOrd
         // JSON document; decode it as default like the synchronous call paths do.
         if (result.Value.IsEmpty)
             return default!;
-        var reader = new Utf8JsonReader(result.Value.Span);
-        return JsonSerializer.Deserialize<T>(ref reader, _jsonOptions)!;
+        return StoredJson.Read<T>(result.Value.Span, _jsonOptions);
     }
 
     ValueTask<object?> IDurableFuture.GetResult()

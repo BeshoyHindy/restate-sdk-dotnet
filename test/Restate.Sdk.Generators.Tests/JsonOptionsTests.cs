@@ -1,5 +1,8 @@
+using System.Buffers;
 using System.Reflection;
+using System.Text;
 using System.Text.Json;
+using Restate.Sdk.Endpoint;
 
 namespace Restate.Sdk.Generators.Tests;
 
@@ -35,12 +38,39 @@ public class JsonOptionsTests
         }
     }
 
+    [Fact]
+    public void GeneratedCode_ReadsTheInputWithTheOptionsOfTheApp()
+    {
+        var original = JsonSerde.SerializerOptions;
+        try
+        {
+            var definition = (ServiceDefinition)typeof(ServiceDefinitionRegistry)
+                .GetMethod(nameof(ServiceDefinitionRegistry.Get))!
+                .MakeGenericMethod(UseServiceOfAnotherAssembly())
+                .Invoke(null, null)!;
+            var read = definition.Handlers[0].InputDeserializer!;
+            Assert.ThrowsAny<JsonException>(() => Read("/* a */ \"a\""));
+            Assert.ThrowsAny<JsonException>(() => Read("\"a\" \"b\""));
+
+            JsonSerde.Configure(new JsonSerializerOptions { ReadCommentHandling = JsonCommentHandling.Skip });
+
+            Assert.Equal("a", Read("/* a */ \"a\""));
+            Assert.ThrowsAny<JsonException>(() => Read("\"a\" \"b\""));
+
+            object? Read(string json) => read(new ReadOnlySequence<byte>(Encoding.UTF8.GetBytes(json)));
+        }
+        finally
+        {
+            JsonSerde.Configure(original);
+        }
+    }
+
     private static string Serialize()
     {
         return JsonSerializer.Serialize(Value, JsonSerde.SerializerOptions);
     }
 
-    private static void UseServiceOfAnotherAssembly()
+    private static Type UseServiceOfAnotherAssembly()
     {
         var (_, output, _) = GeneratorTestHelper.RunGenerator("""
             using Restate.Sdk;
@@ -62,5 +92,6 @@ public class JsonOptionsTests
 
         var service = Assembly.Load(image.ToArray()).GetType("Library.LibraryService", true)!;
         Assert.NotNull(Activator.CreateInstance(service));
+        return service;
     }
 }
