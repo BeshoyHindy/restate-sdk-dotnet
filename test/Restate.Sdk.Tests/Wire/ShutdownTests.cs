@@ -61,9 +61,10 @@ public sealed class ShutdownTests : IAsyncLifetime
         await attempt.UntilAsync(MessageType.SleepCommand);
         var time = Stopwatch.StartNew();
 
-        var stop = _stopping.StopAsync();
+        // StopAsync comes second: it closes the connection, and HttpClient then drops what is not read yet.
+        _stopping.BeginStop();
         Assert.Equal("suspended", await attempt.FinishAsync());
-        await stop;
+        await _stopping.StopAsync();
 
         Assert.InRange(time.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(10));
         Assert.Equal("Sleep", journal.WaitsFor);
