@@ -128,6 +128,28 @@ public class MetricsTests
         Assert.Equal("Noop", invocations.Tags["restate.handler"]);
     }
 
+    /// <summary>The number is <c>known_entries</c> of the start message, which counts notifications too.</summary>
+    [Fact]
+    public async Task ReplayedCommands_DescribesTheEntriesItCounts()
+    {
+        Instrument? replayed = null;
+        using var listener = new MeterListener
+        {
+            InstrumentPublished = (instrument, _) =>
+            {
+                if (instrument.Name == "restate.sdk.journal.replayed_commands")
+                    replayed = instrument;
+            }
+        };
+        listener.Start();
+
+        await ObservabilityTestDriver.DriveAsync<ObsMetricsGreeterService>(
+            "Greet", "World", new InvocationHandler(), "obs-metrics-6");
+
+        Assert.Equal("{entry}", replayed?.Unit);
+        Assert.Contains("notifications", replayed?.Description, StringComparison.Ordinal);
+    }
+
     /// <summary>Without advice, a listener such as OpenTelemetry puts everything below 5 seconds in one bucket.</summary>
     [Fact]
     public async Task Duration_AdvisesBucketsFromMillisecondsToMinutes()

@@ -154,8 +154,8 @@ internal sealed partial class InvocationStateMachine : IDisposable
     public int JournalCommandCount => _journal.Count;
 
     /// <summary>
-    ///     Number of journal commands the server replayed at start (<c>known_entries</c>),
-    ///     including the input command. Greater than 1 means this attempt replayed prior progress.
+    ///     Number of journal entries the server replayed at start (<c>known_entries</c>): commands,
+    ///     including the input command, and notifications. Greater than 1 means this attempt replayed prior progress.
     /// </summary>
     public int ReplayedCommandCount => _journal.KnownEntries;
 
