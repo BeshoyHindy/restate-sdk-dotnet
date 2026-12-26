@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Restate.Sdk.Internal;
@@ -203,21 +204,61 @@ public sealed class MockContext : Context
     /// <inheritdoc />
     public override ValueTask<T> Run<T>(string name, Func<Task<T>> action, RetryPolicy retryPolicy)
     {
-        // In tests, retry policy is ignored — side effects execute inline.
-        return new ValueTask<T>(action());
+        return HasEnd(retryPolicy)
+            ? new ValueTask<T>(RunWithPolicy(name, action, retryPolicy))
+            : new ValueTask<T>(action());
     }
 
     /// <inheritdoc />
     public override ValueTask Run(string name, Func<Task> action, RetryPolicy retryPolicy)
     {
-        return new ValueTask(action());
+        return HasEnd(retryPolicy)
+            ? new ValueTask(RunWithPolicy(name, async () =>
+            {
+                await action().ConfigureAwait(false);
+                return true;
+            }, retryPolicy))
+            : new ValueTask(action());
     }
 
     /// <inheritdoc />
     public override ValueTask<T> Run<T>(string name, Func<T> action, RetryPolicy retryPolicy)
     {
-        // In tests, retry policy is ignored — side effects execute inline.
-        return new ValueTask<T>(action());
+        return HasEnd(retryPolicy)
+            ? new ValueTask<T>(RunWithPolicy(name, () => Task.FromResult(action()), retryPolicy))
+            : new ValueTask<T>(action());
+    }
+
+    /// <summary>
+    ///     Without an end, an invocation repeats the action for ever. A test would hang then, so the mock
+    ///     runs such an action once and hands on what it throws.
+    /// </summary>
+    private static bool HasEnd(RetryPolicy policy)
+    {
+        return policy is { MaxAttempts: not null } or { MaxDuration: not null };
+    }
+
+    /// <summary>
+    ///     Repeats the action as often as an invocation does, and ends with the same exception. It skips
+    ///     the pauses, but counts them for <see cref="RetryPolicy.MaxDuration" />.
+    /// </summary>
+    private static async Task<T> RunWithPolicy<T>(string name, Func<Task<T>> action, RetryPolicy policy)
+    {
+        var watch = Stopwatch.StartNew();
+        var skipped = TimeSpan.Zero;
+
+        for (var attempt = 1; ; attempt++)
+            try
+            {
+                return await action().ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not TerminalException)
+            {
+                if (!policy.ShouldRetry(attempt, watch.Elapsed + skipped))
+                    throw new TerminalException($"Run '{name}' failed after {attempt} attempt(s): {ex.Message}", 500);
+
+                skipped += policy.GetDelay(attempt - 1);
+            }
     }
 
     /// <inheritdoc />

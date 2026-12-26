@@ -82,7 +82,7 @@ There is one mock for each context.
 | `SetupPromise` | `IsPromiseResolved`, `GetPromiseValue`, `GetPromiseRejection` |
 | `RegisterClient`: your own typed client | |
 
-`MockContext` also has `SetupSignal`, `SetupSignalFailure` and `CurrentTime`, the value of `ctx.Now()`. A `Run` with a retry policy runs your code once.
+`MockContext` also has `SetupSignal`, `SetupSignalFailure` and `CurrentTime`, the value of `ctx.Now()`. A `Run` whose `RetryPolicy` has an end repeats your code without the pauses, and then throws the same `TerminalException` as on a server. Without an end, it runs your code once.
 
 Each entry of `Calls` and `Sends` has the `Service`, `Key`, `Handler`, `Request`, `IdempotencyKey`, `Scope` and `LimitKey`. A send also has the `Delay`.
 
