@@ -406,8 +406,7 @@ internal sealed partial class InvocationStateMachine : IDisposable
     internal T Deserialize<T>(ReadOnlyMemory<byte> data)
     {
         if (data.IsEmpty) return default!;
-        var reader = new Utf8JsonReader(data.Span);
-        return JsonSerializer.Deserialize<T>(ref reader, JsonOptions)!;
+        return StoredJson.Read<T>(data.Span, JsonOptions);
     }
 
     /// <summary>
