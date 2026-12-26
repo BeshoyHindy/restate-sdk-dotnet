@@ -5,6 +5,14 @@ All notable changes to the Restate .NET SDK will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.2](https://github.com/BeshoyHindy/restate-sdk-dotnet/compare/v0.6.1...v0.6.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* deliver a result that arrives just as the handler starts to wait for it ([#250](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/250)) ([4de3188](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/4de31888607b8b5545fd1f7b1cc7bc22b9e4cd14))
+* suspend waiting handlers at once when the app stops ([#251](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/251)) ([5bb2ee9](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/5bb2ee98a3d6d27217cba9daf781b321b100319e))
+
 ## [0.6.1](https://github.com/BeshoyHindy/restate-sdk-dotnet/compare/v0.6.0...v0.6.1) (2026-12-26)
 
 
