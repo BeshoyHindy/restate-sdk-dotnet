@@ -173,7 +173,7 @@ internal sealed class InvocationHandler
             if (!LogLostConnection(sm, logger, ex, startTimestamp, ct))
                 Log.TerminalException(
                     logger, ex, service.Name, handler.Name, sm.InvocationId, ex.Code, ex.Message);
-            activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
+            activity?.Fail(ex);
             try { await sm.FailTerminalAsync(ex.Code, ex.Message, CancellationToken.None).ConfigureAwait(false); }
             catch { /* Stream already broken — nothing more we can do */ }
         }
@@ -193,7 +193,7 @@ internal sealed class InvocationHandler
         {
             if (!LogLostConnection(sm, logger, ex, startTimestamp, ct))
                 Log.ProtocolError(logger, ex, service.Name, handler.Name, sm.InvocationId);
-            activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
+            activity?.Fail(ex);
             try { await sm.FailAsync(500, ex.Message, CancellationToken.None).ConfigureAwait(false); }
             catch { /* Stream already broken */ }
         }
@@ -201,7 +201,7 @@ internal sealed class InvocationHandler
         {
             if (!LogLostConnection(sm, logger, ex, startTimestamp, ct))
                 Log.InvocationFailed(logger, ex, service.Name, handler.Name, sm.InvocationId);
-            activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
+            activity?.Fail(ex);
             try { await sm.FailAsync(500, ex.Message, CancellationToken.None).ConfigureAwait(false); }
             catch { /* Stream already broken */ }
         }
@@ -263,7 +263,7 @@ internal sealed class InvocationHandler
         var mismatch = sm.JournalMismatch!;
         Log.JournalMismatch(logger, sm.ServiceName, sm.HandlerName, sm.InvocationId, mismatch.JournalIndex,
             mismatch.Message);
-        activity?.SetStatus(ActivityStatusCode.Error, mismatch.Message);
+        activity?.Fail(mismatch);
 
         try
         {
@@ -290,7 +290,7 @@ internal sealed class InvocationHandler
         catch { /* Stream already broken — nothing more we can do */ }
 
         if (failure is not null)
-            activity?.SetStatus(ActivityStatusCode.Error, failure.Message);
+            activity?.Fail(failure);
 
         if (isTimedOut)
             LogFunctionTimeout(sm, logger, startTimestamp);
