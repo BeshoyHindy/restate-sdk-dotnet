@@ -462,10 +462,12 @@ internal sealed partial class InvocationStateMachine
         catch (Exception ex)
         {
             // Without a result the run settles here, so that nothing waits for it. Otherwise a no-op.
-            if (ex is OperationCanceledException)
+            // A cancellation counts as one only when the attempt is aborted: a timeout of the
+            // closure's own code is an ordinary failure.
+            if (ex is OperationCanceledException && ct.IsCancellationRequested)
                 completion.TrySetCanceled(CancellationToken.None);
             else
-                completion.TrySetException(ex);
+                completion.TrySetException(ex is TerminalException ? ex : new RunWithoutResultException(ex));
             _ = completion.Task.Exception; // Observed: the future hands out the execution instead.
             throw;
         }

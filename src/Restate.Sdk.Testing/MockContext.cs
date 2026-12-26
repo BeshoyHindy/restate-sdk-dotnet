@@ -590,7 +590,7 @@ public sealed class MockContext : Context
                 {
                     return await item.GetResult();
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (IsBranchFailure(item, ex))
                 {
                     errors ??= new List<Exception>(items.Length);
                     errors.Add(ex);
@@ -615,7 +615,7 @@ public sealed class MockContext : Context
                 {
                     results[i] = SettledResult<T>.Success(await items[i].GetResult());
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (IsBranchFailure(items[i], ex))
                 {
                     results[i] = SettledResult<T>.Failure(ex);
                 }
@@ -635,13 +635,22 @@ public sealed class MockContext : Context
             {
                 await future.GetResult();
             }
-            catch (Exception ex)
+            catch (Exception ex) when (IsBranchFailure(future, ex))
             {
                 error = ex;
             }
 
             yield return (future, error);
         }
+    }
+
+    /// <summary>
+    ///     Whether a combinator reports the failure of this future. An exception of a RunAsync action
+    ///     that is not terminal is thrown instead: in a real invocation it ends the attempt.
+    /// </summary>
+    private static bool IsBranchFailure(IDurableFuture future, Exception exception)
+    {
+        return exception is TerminalException || future is not IMockRunFuture;
     }
 
     private sealed class CompletedFuture<T> : IDurableFuture<T>
@@ -671,7 +680,7 @@ public sealed class MockContext : Context
         public string? InvocationId { get; }
     }
 
-    private sealed class EagerFuture<T> : IDurableFuture<T>
+    private sealed class EagerFuture<T> : IDurableFuture<T>, IMockRunFuture
     {
         private readonly Task<T> _task;
 

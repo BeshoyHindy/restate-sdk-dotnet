@@ -25,6 +25,12 @@ internal interface IArrivalOrderedFuture
 }
 
 /// <summary>
+///     Marks the future of a <c>RunAsync</c> on a mock, whose failure carries no
+///     <see cref="RunWithoutResultException" />.
+/// </summary>
+internal interface IMockRunFuture;
+
+/// <summary>
 ///     The runtime's delivery for one durable future, before any deserialization: whether it
 ///     happened, the failure it carried, and a wait the combinators park on until it does.
 ///     <para>

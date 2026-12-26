@@ -471,6 +471,29 @@ public class CombinatorTests
         Assert.IsType<TaskCanceledException>(results[1].Error);
     }
 
+    // ── Futures of a class the SDK does not know ──
+
+    [Fact]
+    public async Task AllSettled_FutureOfAnotherClass_ReportsAnyException()
+    {
+        var results = await new BareContext().AllSettled(CompletedFuture(1), new FailingFuture());
+
+        Assert.IsType<InvalidOperationException>(results[1].Error);
+    }
+
+    [Fact]
+    public async Task Any_FutureOfAnotherClass_IgnoresAnyException()
+    {
+        Assert.Equal(1, await new BareContext().Any(new FailingFuture(), CompletedFuture(1)));
+    }
+
+    [Fact]
+    public async Task WaitAll_FutureOfAnotherClass_YieldsAnyException()
+    {
+        await foreach (var (_, error) in new BareContext().WaitAll(new FailingFuture()))
+            Assert.IsType<InvalidOperationException>(error);
+    }
+
     // ── Suspension propagation ──
     //
     // When the input stream closes, pending completions are poisoned with SuspensionException.
@@ -644,7 +667,7 @@ public class CombinatorTests
     {
         var ctx = new MockContext();
         var failing = ctx.RunAsync<string>("fail",
-            () => Task.FromException<string>(new InvalidOperationException("boom")));
+            () => Task.FromException<string>(new TerminalException("boom")));
         var succeeding = ctx.RunAsync("ok", () => Task.FromResult("value"));
 
         var result = await ctx.Any(failing, succeeding);
@@ -656,8 +679,8 @@ public class CombinatorTests
     public async Task MockContext_Any_AllFailed_ThrowsAggregateException()
     {
         var ctx = new MockContext();
-        var f1 = ctx.RunAsync<int>("a", () => Task.FromException<int>(new InvalidOperationException("first")));
-        var f2 = ctx.RunAsync<int>("b", () => Task.FromException<int>(new InvalidOperationException("second")));
+        var f1 = ctx.RunAsync<int>("a", () => Task.FromException<int>(new TerminalException("first")));
+        var f2 = ctx.RunAsync<int>("b", () => Task.FromException<int>(new TerminalException("second")));
 
         var ex = await Assert.ThrowsAsync<AggregateException>(() => ctx.Any(f1, f2).AsTask());
 
@@ -669,14 +692,60 @@ public class CombinatorTests
     {
         var ctx = new MockContext();
         var f1 = ctx.RunAsync("ok", () => Task.FromResult(7));
-        var f2 = ctx.RunAsync<int>("fail", () => Task.FromException<int>(new InvalidOperationException("boom")));
+        var f2 = ctx.RunAsync<int>("fail", () => Task.FromException<int>(new TerminalException("boom")));
 
         var results = await ctx.AllSettled(f1, f2);
 
         Assert.True(results[0].IsSuccess);
         Assert.Equal(7, results[0].Value);
         Assert.False(results[1].IsSuccess);
-        Assert.IsType<InvalidOperationException>(results[1].Error);
+        Assert.IsType<TerminalException>(results[1].Error);
+    }
+
+    public static TheoryData<Context> Mocks =>
+    [
+        new MockContext(), new MockObjectContext(), new MockSharedObjectContext(), new MockWorkflowContext(),
+        new MockSharedWorkflowContext()
+    ];
+
+    [Theory]
+    [MemberData(nameof(Mocks))]
+    public async Task Mock_RunFailsWithAnOrdinaryException_CombinatorsThrowIt(Context ctx)
+    {
+        var fails = ctx.RunAsync<int>("fail", () => Task.FromException<int>(new TaskCanceledException("timeout")));
+        var ok = ctx.RunAsync("ok", () => Task.FromResult(7));
+
+        await Assert.ThrowsAsync<TaskCanceledException>(() => ctx.Any(fails, ok).AsTask());
+        await Assert.ThrowsAsync<TaskCanceledException>(() => ctx.AllSettled(ok, fails).AsTask());
+        await Assert.ThrowsAsync<TaskCanceledException>(async () =>
+        {
+            await foreach (var (_, error) in ctx.WaitAll(ok, fails))
+                Assert.Null(error);
+        });
+    }
+
+    [Theory]
+    [MemberData(nameof(Mocks))]
+    public async Task Mock_RunFailsForGood_IsAFailedFuture(Context ctx)
+    {
+        var fails = ctx.RunAsync<int>("fail", () => Task.FromException<int>(new TerminalException("boom")));
+        var ok = ctx.RunAsync("ok", () => Task.FromResult(7));
+
+        Assert.Equal(7, await ctx.Any(fails, ok));
+        Assert.IsType<TerminalException>((await ctx.AllSettled(ok, fails))[1].Error);
+        var errors = new List<Exception?>();
+        await foreach (var (_, error) in ctx.WaitAll(ok, fails))
+            errors.Add(error);
+        Assert.Equal([null, typeof(TerminalException)], errors.Select(error => error?.GetType()));
+    }
+
+    [Theory]
+    [MemberData(nameof(Mocks))]
+    public async Task Mock_FutureOfAnotherClass_ReportsAnyException(Context ctx)
+    {
+        var results = await ctx.AllSettled(new FailingFuture());
+
+        Assert.IsType<InvalidOperationException>(results[0].Error);
     }
 
     // ── Lazy futures shared between combinators ──
@@ -1298,6 +1367,21 @@ public class CombinatorTests
         var options = new JsonSerializerOptions();
         options.Converters.Add(converter);
         return options;
+    }
+
+    private sealed class FailingFuture : IDurableFuture<int>
+    {
+        public string? InvocationId => null;
+
+        public ValueTask<int> GetResult()
+        {
+            return ValueTask.FromException<int>(new InvalidOperationException("boom"));
+        }
+
+        async ValueTask<object?> IDurableFuture.GetResult()
+        {
+            return await GetResult();
+        }
     }
 
     /// <summary>

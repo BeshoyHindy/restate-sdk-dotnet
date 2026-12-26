@@ -34,7 +34,7 @@ When you catch errors in a handler, catch `TerminalException` only. Let the othe
 
 ## Limit the retries of a step
 
-Without a policy, a step that throws ends the attempt, and Restate retries the handler. With a `RetryPolicy`, the SDK repeats the step inside the attempt. When the policy is used up, `Run` throws a `TerminalException` with code 500, and later attempts get the same error from the journal.
+Without a policy, a step that throws ends the attempt, and Restate retries the handler. That includes a `RunAsync` in `AllSettled`, `Any` or `WaitAll`: they report only a `TerminalException`. With a `RetryPolicy`, the SDK repeats the step inside the attempt. When the policy is used up, `Run` throws a `TerminalException` with code 500, and later attempts get the same error from the journal.
 
 ```csharp fragment
 var http = new HttpClient();
