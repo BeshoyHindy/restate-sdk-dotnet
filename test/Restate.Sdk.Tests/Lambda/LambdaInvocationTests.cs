@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
@@ -39,6 +40,71 @@ public class LambdaGreeterService(string greeting)
 
     [Handler]
     public Task<string> Greet(Context ctx, string name) => Task.FromResult($"{greeting}, {name}!");
+}
+
+/// <summary>Counts how often its instances are created and disposed.</summary>
+public abstract class LambdaDisposeProbe
+{
+    internal static readonly ConcurrentDictionary<Type, (int Created, int Disposed)> Counts = new();
+
+    protected LambdaDisposeProbe()
+    {
+        Counts.AddOrUpdate(GetType(), (1, 0), (_, count) => (count.Created + 1, count.Disposed));
+    }
+
+    protected void CountDispose()
+    {
+        Counts.AddOrUpdate(GetType(), (0, 1), (_, count) => (count.Created, count.Disposed + 1));
+    }
+
+    protected static async Task<string> RunAsync(Context ctx, string outcome)
+    {
+        await Task.Yield();
+        return outcome switch
+        {
+            "suspend" => await ctx.Awakeable<string>().Value,
+            "fail" => throw new InvalidOperationException("The attempt fails."),
+            _ => outcome
+        };
+    }
+}
+
+[Service]
+public sealed class LambdaDisposableService : LambdaDisposeProbe, IDisposable
+{
+    public void Dispose() => CountDispose();
+
+    [Handler]
+    public Task<string> Run(Context ctx, string outcome) => RunAsync(ctx, outcome);
+}
+
+/// <summary>Has both interfaces. Like a container, the SDK calls only the asynchronous one.</summary>
+[Service]
+public sealed class LambdaAsyncDisposableService : LambdaDisposeProbe, IAsyncDisposable, IDisposable
+{
+    public void Dispose() => throw new InvalidOperationException("DisposeAsync comes first.");
+
+    public async ValueTask DisposeAsync()
+    {
+        await Task.Yield();
+        CountDispose();
+    }
+
+    [Handler]
+    public Task<string> Run(Context ctx, string outcome) => RunAsync(ctx, outcome);
+}
+
+[Service]
+public sealed class LambdaFailingDisposeService : LambdaDisposeProbe, IDisposable
+{
+    public void Dispose()
+    {
+        CountDispose();
+        throw new InvalidOperationException("The clean-up fails.");
+    }
+
+    [Handler]
+    public Task<string> Run(Context ctx, string outcome) => RunAsync(ctx, outcome);
 }
 
 /// <summary>Whole invocations through <see cref="RestateLambdaHandler.FunctionHandler" />.</summary>
@@ -125,6 +191,37 @@ public class LambdaInvocationTests
         var frames = await Invoke("LambdaGreeter/Greet", "World");
 
         Assert.Equal("Hello, World!", Output<string>(frames));
+    }
+
+    [Theory]
+    [InlineData("done", nameof(MessageType.OutputCommand))]
+    [InlineData("suspend", nameof(MessageType.Suspension))]
+    [InlineData("fail", nameof(MessageType.Error))]
+    public async Task DisposableService_IsDisposedAfterEachAttempt(string outcome, string expected)
+    {
+        foreach (var service in new[] { typeof(LambdaDisposableService), typeof(LambdaAsyncDisposableService) })
+        {
+            LambdaDisposeProbe.Counts.TryRemove(service, out _);
+
+            for (var attempt = 1; attempt <= 2; attempt++)
+            {
+                var frames = await Invoke($"{service.Name}/Run", outcome);
+
+                Assert.Contains(frames, frame => frame.Type.ToString() == expected);
+                Assert.Equal((attempt, attempt), LambdaDisposeProbe.Counts[service]);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ServiceThatFailsToDispose_TheAnswerIsReturned()
+    {
+        LambdaDisposeProbe.Counts.TryRemove(typeof(LambdaFailingDisposeService), out _);
+
+        var frames = await Invoke("LambdaFailingDisposeService/Run", "done");
+
+        Assert.Equal("done", Output<string>(frames));
+        Assert.Equal((1, 1), LambdaDisposeProbe.Counts[typeof(LambdaFailingDisposeService)]);
     }
 
     /// <summary>
@@ -222,6 +319,9 @@ public class LambdaInvocationTests
         {
             Bind<LambdaProbeService>();
             Bind<LambdaGreeterService>();
+            Bind<LambdaDisposableService>();
+            Bind<LambdaAsyncDisposableService>();
+            Bind<LambdaFailingDisposeService>();
         }
     }
 

@@ -34,7 +34,7 @@ public abstract class RestateLambdaHandler
 
     private readonly List<Type> _serviceTypes = [];
 
-    private readonly MinimalServiceProvider _services = new();
+    private readonly Dictionary<Type, Func<object>> _factories = [];
 
     private readonly List<string> _identityKeys = [];
 
@@ -66,7 +66,7 @@ public abstract class RestateLambdaHandler
         where TService : class
     {
         _serviceTypes.Add(typeof(TService));
-        _services.Factories[typeof(TService)] = Activator.CreateInstance<TService>;
+        _factories[typeof(TService)] = Activator.CreateInstance<TService>;
     }
 
     /// <summary>
@@ -352,6 +352,8 @@ public abstract class RestateLambdaHandler
         var requestPipe = new Pipe(unbounded);
         var responsePipe = new Pipe(unbounded);
 
+        await using var services = new AttemptServices(_factories, context.Logger);
+
         try
         {
             // Write request body into the request pipe
@@ -364,7 +366,7 @@ public abstract class RestateLambdaHandler
                 responsePipe.Writer,
                 service,
                 handlerDef,
-                _services,
+                services,
                 protocolVersion,
                 cts.Token,
                 traceParent: GetHeader(request, "traceparent"),
@@ -419,17 +421,42 @@ public abstract class RestateLambdaHandler
     }
 
     /// <summary>
-    ///     Minimal service provider for Lambda invocations (no DI container).
-    ///     Creates service instances using parameterless constructors. The factories come from
-    ///     <see cref="Bind{TService}" />, whose annotation keeps those constructors when trimming.
+    ///     Creates the services of one attempt, because Lambda has no DI container, and disposes them when
+    ///     the attempt has ended. The factories come from <see cref="Bind{TService}" />, whose annotation
+    ///     keeps the parameterless constructors when trimming.
     /// </summary>
-    private sealed class MinimalServiceProvider : IServiceProvider
+    private sealed class AttemptServices(Dictionary<Type, Func<object>> factories, ILambdaLogger logger)
+        : IServiceProvider, IAsyncDisposable
     {
-        public Dictionary<Type, Func<object>> Factories { get; } = [];
+        private readonly List<object> _created = [];
 
         public object? GetService(Type serviceType)
         {
-            return Factories.TryGetValue(serviceType, out var create) ? create() : null;
+            if (!factories.TryGetValue(serviceType, out var create))
+                return null;
+
+            var service = create();
+            _created.Add(service);
+            return service;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            foreach (var service in _created)
+            {
+                try
+                {
+                    if (service is IAsyncDisposable asyncDisposable)
+                        await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+                    else
+                        (service as IDisposable)?.Dispose();
+                }
+                catch (Exception ex)
+                {
+                    // The answer of the attempt is ready. Losing it would run the attempt again.
+                    logger?.LogError($"Disposing the service {service.GetType()} failed: {ex}");
+                }
+            }
         }
     }
 }
