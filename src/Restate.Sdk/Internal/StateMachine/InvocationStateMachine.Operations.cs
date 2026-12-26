@@ -410,6 +410,11 @@ internal sealed partial class InvocationStateMachine
             WriteRunCommand(name, completionId);
         }
 
+        lock (_gate)
+        {
+            _executingRuns++;
+        }
+
         var completion = new CompletionSource();
         // Nobody may await the execution: a combinator reads a failure from the completion, and a run can
         // fail after its attempt has ended.
@@ -464,6 +469,52 @@ internal sealed partial class InvocationStateMachine
                 completion.Fail(ex is TerminalException ? ex : new RunWithoutResultException(ex));
             throw;
         }
+        finally
+        {
+            EndRun(completionId, completion);
+        }
+    }
+
+    private void EndRun(uint completionId, CompletionSource completion)
+    {
+        TaskCompletionSource? lastRunEnded;
+        lock (_gate)
+        {
+            if (_runsEndedLate is not null)
+            {
+                if (completion.Task.IsCanceled || completion.Task.Exception?.InnerException is RunWithoutResultException)
+                    _lateRunFailure ??= completion.Task.Exception?.InnerException ?? new TaskCanceledException();
+                else
+                    _runsEndedLate.Add((int)completionId);
+            }
+
+            if (--_executingRuns > 0 || !_hostStopping || _shut)
+                return;
+            _runsEndedLate ??= [];
+            lastRunEnded = _lastRunEnded;
+        }
+
+        lastRunEnded?.TrySetResult();
+        PoisonWaits();
+    }
+
+    /// <summary>
+    ///     Waits, when the host stops, for the runs that still execute. Another attempt would execute them
+    ///     again. The request is aborted when the host has waited for its shutdown timeout.
+    /// </summary>
+    internal async Task UntilRunsEndAsync(CancellationToken ct)
+    {
+        Task ended;
+        lock (_gate)
+        {
+            if (!_hostStopping || _executingRuns == 0)
+                return;
+            _runsEndedLate ??= [];
+            _lastRunEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            ended = _lastRunEnded.Task;
+        }
+
+        await ended.WaitAsync(ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1425,14 +1476,32 @@ internal sealed partial class InvocationStateMachine
         if (State is InvocationState.Closed or InvocationState.Suspended)
             return;
 
+        Exception? lateRunFailure;
+        int[] runsEndedLate;
+        lock (_gate)
+        {
+            lateRunFailure = _lateRunFailure;
+            runsEndedLate = _runsEndedLate is null ? [] : [.. _runsEndedLate];
+        }
+
+        if (lateRunFailure is not null)
+        {
+            // Restate has no result to wait for, so only a retry executes the run again.
+            await FailAsync(500, lateRunFailure.Message, ct).ConfigureAwait(false);
+            return;
+        }
+
         var completionIds = _completions.CollectPendingIds();
+        // Their results are stored already, so that Restate starts the next attempt at once.
+        completionIds.AddRange(runsEndedLate);
+        completionIds.Sort();
         var signalIds = _signalCompletions.CollectPendingIds();
         var namedSignals = _namedSignals.CollectPendingIds();
 
         if (completionIds.Count == 0 && signalIds.Count == 0 && namedSignals.Count == 0)
         {
             await FailAsync(500,
-                "Input stream closed but no durable operation is pending — nothing to suspend on",
+                "The attempt has to suspend, but no durable operation is pending — nothing to suspend on",
                 ct).ConfigureAwait(false);
             return;
         }

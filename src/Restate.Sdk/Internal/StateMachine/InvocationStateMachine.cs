@@ -79,6 +79,15 @@ internal sealed partial class InvocationStateMachine : IDisposable
     private readonly SemaphoreSlim _flushing = new(1, 1);
     private bool _shut;
 
+    // Under the gate as well: the RunAsync closures that execute, and what waits for them when the host
+    // stops. The list exists once the waits have ended, and gets the completion id of each run that ends
+    // later: the handler may never see its result.
+    private int _executingRuns;
+    private bool _hostStopping;
+    private TaskCompletionSource? _lastRunEnded;
+    private List<int>? _runsEndedLate;
+    private Exception? _lateRunFailure;
+
     // Tracks ArrayPool rentals from CopyToPooled for batch return on Dispose.
     private List<byte[]>? _rentedBuffers;
 

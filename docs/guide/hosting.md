@@ -117,6 +117,14 @@ If others than Restate can reach the app, set up [Request identity](request-iden
 - Let only your Restate server call the service: see [Request identity](request-identity.md).
 - Give each version its own address: see [Versioning](https://docs.restate.dev/services/versioning) in the Restate documentation.
 
+## When the app stops
+
+Handlers that wait for Restate suspend at once, and Restate continues them on another instance, or on this one after a restart. A step that is executing ends first, and its result is stored.
+
+The app waits for such a step, and for a handler that waits for anything else, at most as long as `HostOptions.ShutdownTimeout` allows. The default is 30 seconds. After that the request is cut off, and Restate runs the step again. So set a timeout that is longer than your longest step.
+
+If your app goes on serving requests for a while after it was told to stop, each attempt ends at its first wait. Handlers still make progress, but with one attempt for each wait. AWS Lambda has no such stop.
+
 ## Message size
 
 The SDK rejects a single message over 128 MiB, for example one large value in the state. The Restate server has a lower limit by default, set by `message-size-limit`. You meet the limit of the SDK only if you raise that one.

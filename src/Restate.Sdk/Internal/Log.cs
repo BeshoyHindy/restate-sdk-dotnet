@@ -125,4 +125,8 @@ internal static partial class Log
     [LoggerMessage(EventId = 114, Level = LogLevel.Debug,
         Message = "[{InvocationId}] Side effect '{Name}' replayed without a stored completion — re-executing")]
     public static partial void SideEffectReExecuting(ILogger logger, string name, string invocationId);
+
+    [LoggerMessage(EventId = 115, Level = LogLevel.Debug,
+        Message = "[{InvocationId}] The host is stopping — suspending at the next durable wait")]
+    public static partial void HostStopping(ILogger logger, string invocationId);
 }
