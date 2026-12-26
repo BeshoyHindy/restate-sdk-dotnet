@@ -114,8 +114,8 @@ and the SDK refuses rather than picking one.
 
 The `aud` claim is the path relative to the deployment URL: `/discover` or
 `/invoke/{service}/{handler}`. If you mount the Endpoint under a prefix, Restate does not sign the
-prefix, and the SDK does not expect it. This holds for `UsePathBase`, for `MapGroup`, and for a
-proxy that adds or removes a prefix.
+prefix, and the SDK does not expect it. This holds for `UsePathBase`, for `MapGroup`, for a proxy
+that adds or removes a prefix, and for an API Gateway in front of a Lambda function.
 
 ```csharp
 using Restate.Sdk.Hosting;
@@ -131,8 +131,7 @@ await app.RunAsync();
 Register that host as `http://<host>:<port>/restate`. A signed discovery request then goes to
 `/restate/discover` and has `aud` of `/discover`. A token for another handler is still rejected.
 
-On AWS Lambda the audience is the request path reported by API Gateway. Identity headers there are
-matched case-insensitively, because API Gateway's header casing varies.
+On AWS Lambda the names of the two headers can have any casing, because that of API Gateway varies.
 
 ## Developing locally without identity
 

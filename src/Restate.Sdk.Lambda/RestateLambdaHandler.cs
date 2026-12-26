@@ -156,29 +156,46 @@ public abstract class RestateLambdaHandler
     public async Task<APIGatewayProxyResponse> FunctionHandler(
         APIGatewayProxyRequest request, ILambdaContext context)
     {
-        var path = request.Path ?? "";
+        var route = Route.Find(request.Path ?? "");
 
         // Identity verification runs before anything else touches the request.
-        if (_identityVerifier is not null && !VerifyRequestIdentity(_identityVerifier, request, path))
+        if (_identityVerifier is not null && !VerifyRequestIdentity(_identityVerifier, request, route.Audience))
             return new APIGatewayProxyResponse { StatusCode = 401 };
 
-        // A handler may be named Discover, so /invoke/{service}/{handler} is never discovery.
-        var isInvoke = path.Split('/', StringSplitOptions.RemoveEmptyEntries) is [.., "invoke", _, _];
-        if (!isInvoke && path.EndsWith("/discover", StringComparison.OrdinalIgnoreCase)) return HandleDiscovery(request);
+        if (route.IsDiscovery) return HandleDiscovery(request);
 
-        return await HandleInvocation(request, context).ConfigureAwait(false);
+        return await HandleInvocation(request, route, context).ConfigureAwait(false);
     }
 
     /// <summary>
-    ///     Verifies the request identity headers against the configured keys.
-    ///     The token audience must equal the request path (for example <c>/invoke/Greeter/Greet</c>).
+    ///     What a request path asks for. The part before <c>/discover</c> or <c>/invoke</c> is the prefix of
+    ///     the deployment URL, which Restate does not sign. The token is checked against
+    ///     <see cref="Audience" />, so it is valid for exactly the handler that will run.
     /// </summary>
+    private readonly record struct Route(string Audience, bool IsDiscovery, string? Service, string? Handler)
+    {
+        public static Route Find(string path)
+        {
+            var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+
+            // A handler may be named Discover, so /invoke/{service}/{handler} is never discovery.
+            if (segments is not [.., "invoke", _, _] && path.EndsWith("/discover", StringComparison.OrdinalIgnoreCase))
+                return new Route("/discover", true, null, null);
+
+            var invoke = Array.IndexOf(segments, "invoke");
+            return invoke >= 0 && invoke + 2 < segments.Length
+                ? new Route("/" + string.Join('/', segments[invoke..]), false, segments[invoke + 1], segments[invoke + 2])
+                : new Route(path, false, null, null);
+        }
+    }
+
+    /// <summary>Verifies the request identity headers against the configured keys.</summary>
     private static bool VerifyRequestIdentity(
-        RequestIdentityVerifier verifier, APIGatewayProxyRequest request, string path)
+        RequestIdentityVerifier verifier, APIGatewayProxyRequest request, string audience)
     {
         var scheme = GetHeader(request, RequestIdentityVerifier.SignatureSchemeHeader);
         var token = GetHeader(request, RequestIdentityVerifier.JwtHeader);
-        return verifier.Verify(scheme, token, path);
+        return verifier.Verify(scheme, token, audience);
     }
 
     /// <summary>
@@ -268,18 +285,11 @@ public abstract class RestateLambdaHandler
         };
     }
 
-    private async Task<APIGatewayProxyResponse> HandleInvocation(APIGatewayProxyRequest request, ILambdaContext context)
+    private async Task<APIGatewayProxyResponse> HandleInvocation(
+        APIGatewayProxyRequest request, Route route, ILambdaContext context)
     {
-        var path = request.Path ?? "";
-        var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
-
-        // Expected path: /invoke/{service}/{handler}
-        var invokeIdx = Array.IndexOf(segments, "invoke");
-        if (invokeIdx < 0 || invokeIdx + 2 >= segments.Length)
+        if (route is not { Service: { } serviceName, Handler: { } handlerName })
             return PlainTextError(404, "Invalid invocation path. Expected /invoke/{service}/{handler}");
-
-        var serviceName = segments[invokeIdx + 1];
-        var handlerName = segments[invokeIdx + 2];
 
         if (!_registry.TryGetService(serviceName, out var service) || service is null)
             return PlainTextError(404, $"Service '{serviceName}' not found");
