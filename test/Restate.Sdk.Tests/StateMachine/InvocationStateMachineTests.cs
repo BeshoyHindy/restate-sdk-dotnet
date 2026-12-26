@@ -2302,7 +2302,7 @@ public class InvocationStateMachineTests : IDisposable
     }
 
     [Fact]
-    public async Task ProcessIncomingMessages_Cancelled_CancelsPendingWaits()
+    public async Task ProcessIncomingMessages_Cancelled_PoisonsPendingAndFutureWaits()
     {
         using var sm = CreateSm();
         sm.Initialize("inv-1", "", 0, 0);
@@ -2314,13 +2314,15 @@ public class InvocationStateMachineTests : IDisposable
         await cts.CancelAsync();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => incoming);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.Task);
+        await Assert.ThrowsAsync<SuspensionException>(() => pending.Task);
+        var late = await sm.SleepFutureAsync(TimeSpan.FromMinutes(5), CancellationToken.None);
+        await Assert.ThrowsAsync<SuspensionException>(() => late.Task);
     }
 
     // ------- Disposal -------
 
     [Fact]
-    public void Dispose_CancelsAllPendingCompletions()
+    public async Task Dispose_PoisonsPendingWaits()
     {
         var sm = CreateSm();
         sm.Initialize("inv-1", "", 0, 0);
@@ -2329,7 +2331,7 @@ public class InvocationStateMachineTests : IDisposable
         Assert.False(tcs.Task.IsCompleted);
 
         sm.Dispose();
-        Assert.True(tcs.Task.IsCanceled);
+        await Assert.ThrowsAsync<SuspensionException>(() => tcs.Task.WaitAsync(TimeSpan.FromSeconds(5)));
     }
 
     [Fact]

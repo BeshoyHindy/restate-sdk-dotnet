@@ -169,7 +169,7 @@ internal sealed class CompletionManager<TKey> where TKey : notnull
     // Held while a delivery takes a wait out of the slots, so that a suspension names every wait.
     private readonly Lock _delivering = new();
 
-    // Set once when the input stream closes or the host stops. After that point no completion can ever
+    // Set once when the input stream closes or breaks, or the host stops. After that point no completion can ever
     // arrive, so every pending wait — and every wait registered afterwards — is
     // unresolvable and fails with SuspensionException.
     private volatile bool _poisoned;
@@ -348,19 +348,8 @@ internal sealed class CompletionManager<TKey> where TKey : notnull
         }
     }
 
-    public void CancelAll()
-    {
-        foreach (var pair in _slots)
-        {
-            if (pair.Value.Kind == CompletionSlot.SlotKind.Tcs)
-                pair.Value.Tcs.TrySetCanceled();
-        }
-
-        _slots.Clear();
-    }
-
     /// <summary>
-    ///     Marks the manager as poisoned (input stream closed, or the host stops) and fails every pending wait
+    ///     Marks the manager as poisoned (input stream closed or broken, or the host stops) and fails every pending wait
     ///     with <see cref="SuspensionException" />. Idempotent. Slots holding early results
     ///     or failures are untouched — those completions were already delivered.
     /// </summary>
