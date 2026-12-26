@@ -62,6 +62,9 @@ internal abstract class RawCompletion
     {
     }
 
+    /// <summary>The invocation to tell about a wait for this delivery, or null for a future of no invocation.</summary>
+    internal InvocationStateMachine? Invocation { get; private init; }
+
     /// <summary>A delivery that already happened and carried a value: a future resolved locally.</summary>
     internal static RawCompletion Resolved { get; } = new ResolvedCompletion();
 
@@ -99,9 +102,9 @@ internal abstract class RawCompletion
     }
 
     /// <summary>Tracks a wait the runtime completes with a result or a failure.</summary>
-    internal static RawCompletion OfDelivery(Task<CompletionResult> delivery)
+    internal static RawCompletion OfDelivery(Task<CompletionResult> delivery, InvocationStateMachine? invocation = null)
     {
-        return new DeliveredCompletion(delivery);
+        return new DeliveredCompletion(delivery) { Invocation = invocation };
     }
 
     /// <summary>
@@ -109,9 +112,9 @@ internal abstract class RawCompletion
     ///     when the wait exists before the setup: its result can arrive while the setup still runs.
     /// </summary>
     internal static RawCompletion OfDelivery(ValueTask<TaskCompletionSource<CompletionResult>> setup,
-        TaskCompletionSource<CompletionResult>? wait = null)
+        TaskCompletionSource<CompletionResult>? wait = null, InvocationStateMachine? invocation = null)
     {
-        return new SetUpCompletion(setup, wait);
+        return new SetUpCompletion(setup, wait) { Invocation = invocation };
     }
 
     /// <summary>
@@ -266,6 +269,7 @@ internal sealed class DurableFuture<T> : IDurableFuture<T>, IArrivalOrderedFutur
 {
     private readonly T? _completedValue;
     private readonly Lazy<Task<T>> _decoded;
+    private readonly InvocationStateMachine? _invocation;
     private readonly InvocationIdSlot _invocationId;
     private readonly bool _isPreCompleted;
     private readonly JsonSerializerOptions? _jsonOptions;
@@ -277,9 +281,11 @@ internal sealed class DurableFuture<T> : IDurableFuture<T>, IArrivalOrderedFutur
     /// <param name="jsonOptions">The options the payload is decoded with when there is no serde.</param>
     /// <param name="invocationId">The slot the id of the invocation this future started arrives in.</param>
     /// <param name="serde">The serde the caller brought for the payload, or null to decode it as JSON.</param>
+    /// <param name="invocation">The invocation to tell when the handler waits for this future.</param>
     internal DurableFuture(TaskCompletionSource<CompletionResult> tcs, JsonSerializerOptions jsonOptions,
-        InvocationIdSlot invocationId = default, ISerde<T>? serde = null)
+        InvocationIdSlot invocationId = default, ISerde<T>? serde = null, InvocationStateMachine? invocation = null)
     {
+        _invocation = invocation;
         _tcs = tcs;
         _jsonOptions = jsonOptions;
         _invocationId = invocationId;
@@ -300,7 +306,7 @@ internal sealed class DurableFuture<T> : IDurableFuture<T>, IArrivalOrderedFutur
     public long ArrivalOrder => (_tcs as CompletionSource)?.ArrivalOrder ?? 0;
 
     public RawCompletion Completion => _completion ??=
-        _isPreCompleted ? RawCompletion.Resolved : RawCompletion.OfDelivery(_tcs!.Task);
+        _isPreCompleted ? RawCompletion.Resolved : RawCompletion.OfDelivery(_tcs!.Task, _invocation);
 
     public string? InvocationId => _invocationId.Read();
 
@@ -312,7 +318,7 @@ internal sealed class DurableFuture<T> : IDurableFuture<T>, IArrivalOrderedFutur
         // again by the handler, observes the same value and the same failure every time. The
         // memo runs the decode once even when two first awaits race on different threads, so
         // both of them hand back the one object it produced.
-        return HandlerWait.Of(_decoded.Value);
+        return HandlerWait.Of(_decoded.Value, _invocation);
     }
 
     private async Task<T> Decode()
@@ -353,11 +359,13 @@ internal sealed class VoidDurableFuture : IDurableFuture<bool>, IDurableFuture, 
 {
     private static readonly VoidDurableFuture CachedCompleted = CreateCompleted();
     private readonly Lazy<Task<bool>> _decoded;
+    private readonly InvocationStateMachine? _invocation;
     private readonly TaskCompletionSource<CompletionResult> _tcs;
     private RawCompletion? _completion;
 
-    internal VoidDurableFuture(TaskCompletionSource<CompletionResult> tcs)
+    internal VoidDurableFuture(TaskCompletionSource<CompletionResult> tcs, InvocationStateMachine? invocation = null)
     {
+        _invocation = invocation;
         _tcs = tcs;
         _decoded = new Lazy<Task<bool>>(Decode, LazyThreadSafetyMode.ExecutionAndPublication);
     }
@@ -367,7 +375,7 @@ internal sealed class VoidDurableFuture : IDurableFuture<bool>, IDurableFuture, 
 
     public long ArrivalOrder => (_tcs as CompletionSource)?.ArrivalOrder ?? 0;
 
-    public RawCompletion Completion => _completion ??= RawCompletion.OfDelivery(_tcs.Task);
+    public RawCompletion Completion => _completion ??= RawCompletion.OfDelivery(_tcs.Task, _invocation);
 
     public string? InvocationId => null;
 
@@ -375,7 +383,7 @@ internal sealed class VoidDurableFuture : IDurableFuture<bool>, IDurableFuture, 
     {
         // Nothing to decode, but the failure a delivery carries is built on every read, so the
         // outcome is kept here too: every await throws the same exception instance.
-        return HandlerWait.Of(_decoded.Value);
+        return HandlerWait.Of(_decoded.Value, _invocation);
     }
 
     private async Task<bool> Decode()
@@ -414,20 +422,20 @@ internal sealed class VoidDurableFuture : IDurableFuture<bool>, IDurableFuture, 
 ///     A future for a Run that executes in this attempt. The combinators see it settle with the write
 ///     of its result; the handler gets the value the closure returned, or its exception.
 /// </summary>
-internal sealed class RunFuture<T>(CompletionSource completion, Task<T> execution)
+internal sealed class RunFuture<T>(CompletionSource completion, Task<T> execution, InvocationStateMachine? invocation = null)
     : IDurableFuture<T>, IArrivalOrderedFuture
 {
     private RawCompletion? _completion;
 
     public long ArrivalOrder => completion.ArrivalOrder;
 
-    public RawCompletion Completion => _completion ??= RawCompletion.OfDelivery(completion.Task);
+    public RawCompletion Completion => _completion ??= RawCompletion.OfDelivery(completion.Task, invocation);
 
     public string? InvocationId => null;
 
     public ValueTask<T> GetResult()
     {
-        return new ValueTask<T>(execution);
+        return HandlerWait.Of(execution, invocation);
     }
 
     ValueTask<object?> IDurableFuture.GetResult()
@@ -446,11 +454,14 @@ internal sealed class LazyTimerFuture : IDurableFuture, IArrivalOrderedFuture
     // Task when the operation is still in flight (the async state machine already allocated it,
     // so this costs nothing extra) and is a no-op for one that completed synchronously.
     private readonly Lazy<Task<object?>> _decoded;
+    private readonly InvocationStateMachine? _invocation;
     private readonly ValueTask<TaskCompletionSource<CompletionResult>> _initTask;
     private RawCompletion? _completion;
 
-    internal LazyTimerFuture(ValueTask<TaskCompletionSource<CompletionResult>> initTask)
+    internal LazyTimerFuture(ValueTask<TaskCompletionSource<CompletionResult>> initTask,
+        InvocationStateMachine? invocation = null)
     {
+        _invocation = invocation;
         _initTask = initTask.Preserve();
         if (!_initTask.IsCompletedSuccessfully)
             _initTask.AsTask().Observed();
@@ -462,13 +473,13 @@ internal sealed class LazyTimerFuture : IDurableFuture, IArrivalOrderedFuture
         ? (_initTask.Result as CompletionSource)?.ArrivalOrder ?? 0
         : 0;
 
-    public RawCompletion Completion => _completion ??= RawCompletion.OfDelivery(_initTask);
+    public RawCompletion Completion => _completion ??= RawCompletion.OfDelivery(_initTask, invocation: _invocation);
 
     public ValueTask<object?> GetResult()
     {
         // Nothing to decode, but the failure a delivery carries is built on every read, so the
         // outcome is kept here too: every await throws the same exception instance.
-        return HandlerWait.Of(_decoded.Value);
+        return HandlerWait.Of(_decoded.Value, _invocation);
     }
 
     private async Task<object?> Decode()
@@ -498,6 +509,7 @@ internal sealed class LazyNotificationFuture<T> : IDurableFuture<T>, IArrivalOrd
     // so this costs nothing extra) and is a no-op for one that completed synchronously.
     private readonly Lazy<Task<T>> _decoded;
     private readonly ValueTask<TaskCompletionSource<CompletionResult>> _initTask;
+    private readonly InvocationStateMachine? _invocation;
     private readonly InvocationIdSlot _invocationId;
     private readonly JsonSerializerOptions _jsonOptions;
     private readonly ISerde<T>? _serde;
@@ -512,10 +524,12 @@ internal sealed class LazyNotificationFuture<T> : IDurableFuture<T>, IArrivalOrd
     ///     The wait, when it exists before the setup: that of an awakeable or a signal. Its result can
     ///     arrive while the setup still flushes, and the combinators have to see it then.
     /// </param>
+    /// <param name="invocation">The invocation to tell when the handler waits for this future.</param>
     internal LazyNotificationFuture(ValueTask<TaskCompletionSource<CompletionResult>> initTask,
         JsonSerializerOptions jsonOptions, InvocationIdSlot invocationId = default, ISerde<T>? serde = null,
-        TaskCompletionSource<CompletionResult>? wait = null)
+        TaskCompletionSource<CompletionResult>? wait = null, InvocationStateMachine? invocation = null)
     {
+        _invocation = invocation;
         _initTask = initTask.Preserve();
         if (!_initTask.IsCompletedSuccessfully)
             _initTask.AsTask().Observed();
@@ -532,7 +546,7 @@ internal sealed class LazyNotificationFuture<T> : IDurableFuture<T>, IArrivalOrd
         ? wait.ArrivalOrder
         : 0;
 
-    public RawCompletion Completion => _completion ??= RawCompletion.OfDelivery(_initTask, _wait);
+    public RawCompletion Completion => _completion ??= RawCompletion.OfDelivery(_initTask, _wait, _invocation);
 
     // Read from the completion slot, not from the pending setup: the slot index is known before
     // the command is flushed, so a lazily created call future reports the same id an eagerly
@@ -542,7 +556,7 @@ internal sealed class LazyNotificationFuture<T> : IDurableFuture<T>, IArrivalOrd
     public ValueTask<T> GetResult()
     {
         // Decoded on the first await and kept, as in DurableFuture<T>.
-        return HandlerWait.Of(_decoded.Value);
+        return HandlerWait.Of(_decoded.Value, _invocation);
     }
 
     private async Task<T> Decode()

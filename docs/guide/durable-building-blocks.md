@@ -127,7 +127,7 @@ public class CartObject
 }
 ```
 
-`ctx.ClearAll()` deletes all values of the key, and `ctx.StateKeys()` lists their names. The SDK sends a new value to Restate with the next step, call, send or sleep, when you create an awakeable or a signal, or when the handler suspends or ends. A wait for an awakeable or a signal that you created before does not send it. Until then a shared handler reads the old value.
+`ctx.ClearAll()` deletes all values of the key, and `ctx.StateKeys()` lists their names. The SDK sends a new value to Restate at the latest when the handler waits for Restate or ends. Until then a shared handler reads the old value. A value that you set before `ctx.Run` is sent when that step ends, not when it starts.
 
 Each state operation takes a name as its last argument, for example `ctx.Get(Items, "load items")`. The Restate UI shows it. It changes nothing else.
 

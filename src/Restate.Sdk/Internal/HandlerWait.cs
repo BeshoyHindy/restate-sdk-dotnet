@@ -6,20 +6,21 @@ namespace Restate.Sdk.Internal;
 /// <summary>
 ///     Hands an operation to the handler such that a <see cref="SuspensionException" /> is recorded
 ///     when the handler receives it. The operation itself can fail earlier, or without anybody
-///     awaiting it, and then the attempt goes on.
+///     awaiting it, and then the attempt goes on. When the handler has to wait, the invocation is told, so
+///     that it sends what the handler wrote before.
 /// </summary>
 internal static class HandlerWait
 {
-    public static ValueTask<T> Of<T>(ValueTask<T> operation)
+    public static ValueTask<T> Of<T>(ValueTask<T> operation, InvocationStateMachine? invocation = null)
     {
-        return operation.IsCompletedSuccessfully ? operation : Of(operation.AsTask());
+        return operation.IsCompletedSuccessfully ? operation : Of(operation.AsTask(), invocation);
     }
 
-    public static ValueTask<T> Of<T>(Task<T> operation)
+    public static ValueTask<T> Of<T>(Task<T> operation, InvocationStateMachine? invocation = null)
     {
         return operation.IsCompletedSuccessfully
             ? new ValueTask<T>(operation)
-            : new ValueTask<T>(new HandlerWait<T>(operation.Observed()), 0);
+            : new ValueTask<T>(new HandlerWait<T>(operation.Observed(), invocation), 0);
     }
 
     /// <summary>Hands out the result of a typed future as an object.</summary>
@@ -33,16 +34,17 @@ internal static class HandlerWait
         }
     }
 
-    public static ValueTask OfVoid(ValueTask<bool> operation)
+    public static ValueTask OfVoid(ValueTask<bool> operation, InvocationStateMachine invocation)
     {
         return operation.IsCompletedSuccessfully
             ? ValueTask.CompletedTask
-            : new ValueTask(new HandlerWait<bool>(operation.AsTask().Observed()), 0);
+            : new ValueTask(new HandlerWait<bool>(operation.AsTask().Observed(), invocation), 0);
     }
 }
 
 /// <inheritdoc cref="HandlerWait" />
-internal sealed class HandlerWait<T>(Task<T> operation) : IValueTaskSource<T>, IValueTaskSource
+internal sealed class HandlerWait<T>(Task<T> operation, InvocationStateMachine? invocation)
+    : IValueTaskSource<T>, IValueTaskSource
 {
     public T GetResult(short token)
     {
@@ -70,7 +72,8 @@ internal sealed class HandlerWait<T>(Task<T> operation) : IValueTaskSource<T>, I
     public void OnCompleted(Action<object?> continuation, object? state, short token,
         ValueTaskSourceOnCompletedFlags flags)
     {
-        ContinueWith(operation, continuation, state, flags);
+        invocation?.BeginWait();
+        ContinueWith(operation, continuation, state, flags, invocation);
     }
 
     internal static ValueTaskSourceStatus StatusOf(Task<T> task)
@@ -85,14 +88,20 @@ internal sealed class HandlerWait<T>(Task<T> operation) : IValueTaskSource<T>, I
     ///     behaves exactly as awaiting the task behind it.
     /// </summary>
     internal static void ContinueWith(Task<T> task, Action<object?> continuation, object? state,
-        ValueTaskSourceOnCompletedFlags flags)
+        ValueTaskSourceOnCompletedFlags flags, InvocationStateMachine? invocation = null)
     {
         var awaiter = task
             .ConfigureAwait((flags & ValueTaskSourceOnCompletedFlags.UseSchedulingContext) != 0)
             .GetAwaiter();
         if ((flags & ValueTaskSourceOnCompletedFlags.FlowExecutionContext) != 0)
-            awaiter.OnCompleted(() => continuation(state));
+            awaiter.OnCompleted(Continue);
         else
-            awaiter.UnsafeOnCompleted(() => continuation(state));
+            awaiter.UnsafeOnCompleted(Continue);
+
+        void Continue()
+        {
+            invocation?.EndWait();
+            continuation(state);
+        }
     }
 }

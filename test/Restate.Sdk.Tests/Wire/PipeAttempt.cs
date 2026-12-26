@@ -18,18 +18,18 @@ internal sealed class PipeAttempt : IDisposable
     private readonly Pipe _request = new();
     private readonly Pipe _response = new(new PipeOptions(pauseWriterThreshold: 1, resumeWriterThreshold: 1));
 
-    public PipeAttempt(Func<ObjectContext, Task<string>> body)
+    public PipeAttempt(Func<WorkflowContext, Task<string>> body)
     {
         var handler = new HandlerDefinition
         {
             Name = "Run",
             IsShared = false,
-            Invoker = async (_, context, _, _) => await body((ObjectContext)context)
+            Invoker = async (_, context, _, _) => await body((WorkflowContext)context)
         };
         var service = new ServiceDefinition
         {
             Name = "Scripted",
-            Type = ServiceType.VirtualObject,
+            Type = ServiceType.Workflow,
             Factory = _ => new object(),
             Handlers = [handler]
         };
@@ -41,6 +41,8 @@ internal sealed class PipeAttempt : IDisposable
 
     public void Dispose()
     {
+        _response.Reader.Complete();
+        _request.Writer.Complete();
         _aborted.Dispose();
     }
 
@@ -77,13 +79,27 @@ internal sealed class PipeAttempt : IDisposable
         return Frame.ParseAll(body.ToArray());
     }
 
-    /// <summary>What has arrived by now, or what arrives next.</summary>
-    public async Task<List<Frame>> ReadAsync()
+    /// <summary>Reads the frames that arrive, up to and including one of the given type.</summary>
+    public async Task UntilAsync(MessageType type)
     {
-        var read = await _response.Reader.ReadAsync().AsTask().WaitAsync(Timeout);
-        var frames = Frame.ParseAll(read.Buffer.ToArray());
-        _response.Reader.AdvanceTo(read.Buffer.End);
-        return frames;
+        while (true)
+        {
+            var read = await _response.Reader.ReadAsync().AsTask().WaitAsync(Timeout);
+            var frames = Frame.ParseAll(read.Buffer.ToArray());
+            _response.Reader.AdvanceTo(read.Buffer.End);
+            if (frames.Exists(frame => frame.Type == type))
+                return;
+            Assert.False(read.IsCompleted, $"The attempt ended before it wrote {type}.");
+        }
+    }
+
+    /// <summary>Whether something was flushed that the test has not read.</summary>
+    public bool HasUnread()
+    {
+        if (!_response.Reader.TryRead(out var read))
+            return false;
+        _response.Reader.AdvanceTo(read.Buffer.Start);
+        return !read.Buffer.IsEmpty;
     }
 
     private sealed class StrictWriter(PipeWriter inner) : PipeWriter
