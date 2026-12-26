@@ -29,6 +29,24 @@ internal static class JwtV1
         string expectedAudience,
         long nowUnixSeconds)
     {
+        try
+        {
+            return IsValid(token, keys, expectedAudience, nowUnixSeconds);
+        }
+        catch (Exception)
+        {
+            // Text that is not JSON throws, and so does half of a surrogate pair. Anybody can send a token,
+            // so whatever else one can break must refuse the request too, and not fail it.
+            return false;
+        }
+    }
+
+    private static bool IsValid(
+        ReadOnlySpan<byte> token,
+        IdentityPublicKey[] keys,
+        string expectedAudience,
+        long nowUnixSeconds)
+    {
         // Split into exactly three non-empty dot-separated segments.
         int firstDot = token.IndexOf((byte)'.');
         if (firstDot <= 0)
@@ -110,63 +128,56 @@ internal static class JwtV1
     /// </summary>
     private static byte[]? ParseHeader(ReadOnlySpan<byte> headerJson, IdentityPublicKey[] keys)
     {
-        try
-        {
-            Utf8JsonReader reader = new(headerJson);
-            if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
-            {
-                return null;
-            }
-
-            bool algValid = false;
-            byte[]? matchedKey = null;
-
-            while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
-            {
-                if (reader.ValueTextEquals("alg"u8))
-                {
-                    // Every occurrence must be exactly "EdDSA" — "none", "HS256", etc. are rejected.
-                    if (!reader.Read() || reader.TokenType != JsonTokenType.String || !reader.ValueTextEquals("EdDSA"u8))
-                    {
-                        return null;
-                    }
-
-                    algValid = true;
-                }
-                else if (reader.ValueTextEquals("kid"u8))
-                {
-                    if (!reader.Read() || reader.TokenType != JsonTokenType.String)
-                    {
-                        return null;
-                    }
-
-                    matchedKey = null;
-                    foreach (IdentityPublicKey key in keys)
-                    {
-                        if (reader.ValueTextEquals(key.KidUtf8))
-                        {
-                            matchedKey = key.PublicKey;
-                            break;
-                        }
-                    }
-                }
-                else
-                {
-                    reader.Skip();
-                }
-            }
-
-            if (reader.TokenType != JsonTokenType.EndObject || reader.Read())
-            {
-                return null; // Malformed object or trailing content.
-            }
-
-            return algValid ? matchedKey : null;
-        }
-        catch (JsonException)
+        Utf8JsonReader reader = new(headerJson);
+        if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
         {
             return null;
         }
+
+        bool algValid = false;
+        byte[]? matchedKey = null;
+
+        while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+        {
+            if (reader.ValueTextEquals("alg"u8))
+            {
+                // Every occurrence must be exactly "EdDSA" — "none", "HS256", etc. are rejected.
+                if (!reader.Read() || reader.TokenType != JsonTokenType.String || !reader.ValueTextEquals("EdDSA"u8))
+                {
+                    return null;
+                }
+
+                algValid = true;
+            }
+            else if (reader.ValueTextEquals("kid"u8))
+            {
+                if (!reader.Read() || reader.TokenType != JsonTokenType.String)
+                {
+                    return null;
+                }
+
+                matchedKey = null;
+                foreach (IdentityPublicKey key in keys)
+                {
+                    if (reader.ValueTextEquals(key.KidUtf8))
+                    {
+                        matchedKey = key.PublicKey;
+                        break;
+                    }
+                }
+            }
+            else
+            {
+                reader.Skip();
+            }
+        }
+
+        if (reader.TokenType != JsonTokenType.EndObject || reader.Read())
+        {
+            return null; // Malformed object or trailing content.
+        }
+
+        return algValid ? matchedKey : null;
     }
 
     private static bool DecodeAndValidateClaims(ReadOnlySpan<byte> payloadSegment, string expectedAudience, long nowUnixSeconds)
@@ -195,86 +206,79 @@ internal static class JwtV1
     /// </summary>
     private static bool ValidateClaims(ReadOnlySpan<byte> payloadJson, string expectedAudience, long nowUnixSeconds)
     {
-        try
+        Utf8JsonReader reader = new(payloadJson);
+        if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
         {
-            Utf8JsonReader reader = new(payloadJson);
-            if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
+            return false;
+        }
+
+        bool hasExp = false;
+        bool hasNbf = false;
+        bool audValid = false;
+        long exp = 0;
+        long nbf = 0;
+
+        while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+        {
+            if (reader.ValueTextEquals("exp"u8))
             {
-                return false;
+                if (!reader.Read() || reader.TokenType != JsonTokenType.Number || !reader.TryGetInt64(out exp))
+                {
+                    return false;
+                }
+
+                hasExp = true;
             }
-
-            bool hasExp = false;
-            bool hasNbf = false;
-            bool audValid = false;
-            long exp = 0;
-            long nbf = 0;
-
-            while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+            else if (reader.ValueTextEquals("nbf"u8))
             {
-                if (reader.ValueTextEquals("exp"u8))
+                if (!reader.Read() || reader.TokenType != JsonTokenType.Number || !reader.TryGetInt64(out nbf))
                 {
-                    if (!reader.Read() || reader.TokenType != JsonTokenType.Number || !reader.TryGetInt64(out exp))
-                    {
-                        return false;
-                    }
-
-                    hasExp = true;
+                    return false;
                 }
-                else if (reader.ValueTextEquals("nbf"u8))
-                {
-                    if (!reader.Read() || reader.TokenType != JsonTokenType.Number || !reader.TryGetInt64(out nbf))
-                    {
-                        return false;
-                    }
 
-                    hasNbf = true;
+                hasNbf = true;
+            }
+            else if (reader.ValueTextEquals("aud"u8))
+            {
+                if (!reader.Read())
+                {
+                    return false;
                 }
-                else if (reader.ValueTextEquals("aud"u8))
+
+                if (reader.TokenType == JsonTokenType.String)
                 {
-                    if (!reader.Read())
+                    audValid = reader.ValueTextEquals(expectedAudience);
+                }
+                else if (reader.TokenType == JsonTokenType.StartArray)
+                {
+                    // The server signs a single audience; only single-element arrays are accepted.
+                    if (!reader.Read() || reader.TokenType != JsonTokenType.String)
                     {
                         return false;
                     }
 
-                    if (reader.TokenType == JsonTokenType.String)
-                    {
-                        audValid = reader.ValueTextEquals(expectedAudience);
-                    }
-                    else if (reader.TokenType == JsonTokenType.StartArray)
-                    {
-                        // The server signs a single audience; only single-element arrays are accepted.
-                        if (!reader.Read() || reader.TokenType != JsonTokenType.String)
-                        {
-                            return false;
-                        }
-
-                        audValid = reader.ValueTextEquals(expectedAudience);
-                        if (!reader.Read() || reader.TokenType != JsonTokenType.EndArray)
-                        {
-                            return false;
-                        }
-                    }
-                    else
+                    audValid = reader.ValueTextEquals(expectedAudience);
+                    if (!reader.Read() || reader.TokenType != JsonTokenType.EndArray)
                     {
                         return false;
                     }
                 }
                 else
                 {
-                    reader.Skip();
+                    return false;
                 }
             }
-
-            if (reader.TokenType != JsonTokenType.EndObject || reader.Read())
+            else
             {
-                return false; // Malformed object or trailing content.
+                reader.Skip();
             }
+        }
 
-            return hasExp && hasNbf && audValid && nowUnixSeconds >= nbf && nowUnixSeconds <= exp;
-        }
-        catch (JsonException)
+        if (reader.TokenType != JsonTokenType.EndObject || reader.Read())
         {
-            return false;
+            return false; // Malformed object or trailing content.
         }
+
+        return hasExp && hasNbf && audValid && nowUnixSeconds >= nbf && nowUnixSeconds <= exp;
     }
 }

@@ -8,6 +8,7 @@ public class JwtV1Tests
 {
     private const string Audience = "/invoke/Greeter/Greet";
     private const long Now = 1_700_000_000;
+    private const int DamagedTokens = 2_000;
 
     private readonly string _kid;
     private readonly Ed25519PrivateKeyParameters _privateKey;
@@ -287,5 +288,65 @@ public class JwtV1Tests
         string token = IdentityTestHelpers.CreateJwt(_privateKey, header, payload);
 
         Assert.True(Validate(token));
+    }
+
+    // Valid JSON, but the text is half of a surrogate pair, which is not a character.
+    [Theory]
+    [InlineData("""{"alg":"\ud800"}""")]
+    [InlineData("""{"alg":"EdDSA","kid":"\ud800"}""")]
+    [InlineData("""{"\ud800":"x"}""")]
+    [InlineData("""{"\ud800":{"\udfff":["\ud800"]}}""")]
+    public void HeaderWithHalfASurrogatePair_Fails(string header)
+    {
+        Assert.False(Validate(IdentityTestHelpers.CreateJwt(_privateKey, header, "{}")));
+    }
+
+    [Theory]
+    [InlineData("""{"aud":"\ud800"}""")]
+    [InlineData("""{"aud":["\ud800"]}""")]
+    [InlineData("""{"\ud800":1}""")]
+    public void ClaimsWithHalfASurrogatePair_Fail(string claims)
+    {
+        string header = $$"""{"alg":"EdDSA","kid":"{{_kid}}"}""";
+
+        Assert.False(Validate(IdentityTestHelpers.CreateJwt(_privateKey, header, claims)));
+    }
+
+    [Fact]
+    public void PathWithHalfASurrogatePair_Fails()
+    {
+        string token = IdentityTestHelpers.CreateJwt(_privateKey, _kid, Audience, Now);
+
+        Assert.False(Validate(token, "/invoke/Greeter/\ud800"));
+    }
+
+    /// <summary>Damages the parts of a token, and signs the result, so that the claims are read too.</summary>
+    [Fact]
+    public void DamagedToken_NeverThrows()
+    {
+        var random = new Random(1);
+        var pieces = new[] { "\\ud800", "\"", "\\", "{", "}", "[", "]", ":", ",", "null", "1e999", "\\u0000", "\0", "\u00ff", "-" };
+        string Damage(string json)
+        {
+            for (int i = random.Next(3); i >= 0; i--)
+            {
+                int start = random.Next(json.Length + 1);
+                json = json[..start] + pieces[random.Next(pieces.Length)] +
+                       json[Math.Min(json.Length, start + random.Next(4))..];
+            }
+
+            return json;
+        }
+
+        for (int i = 0; i < DamagedTokens; i++)
+        {
+            string header = $$"""{"alg":"EdDSA","typ":"JWT","kid":"{{_kid}}"}""";
+            string claims = $$"""{"aud":["{{Audience}}"],"exp":{{Now + 60}},"nbf":{{Now}},"x":[{"y":1},"z"]}""";
+            string token = IdentityTestHelpers.CreateJwt(
+                _privateKey, i % 2 == 0 ? Damage(header) : header, Damage(claims));
+
+            _ = Validate(token);
+            _ = Validate(Damage(token));
+        }
     }
 }
