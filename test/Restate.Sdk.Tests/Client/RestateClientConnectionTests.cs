@@ -67,6 +67,67 @@ public class RestateClientConnectionTests
         }
     }
 
+    /// <summary>The same exception as for a refused connection, so that a caller handles both in one place.</summary>
+    [Fact]
+    public async Task HostThatDoesNotAnswerInTime_ThrowsHttpRequestException()
+    {
+        await using var server = new ClosingServer();
+        // No time at all, so the test does not need a host that is silent.
+        using var handler = IngressHttpClient.CreateHandler(connectTimeoutMs: 0);
+        using var http = new HttpClient(handler) { BaseAddress = server.Address };
+        using var client = new RestateClient(http);
+
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() => client.Service("Greeter").Call<string>("Greet"));
+
+        Assert.Equal(SocketError.TimedOut, Assert.IsType<SocketException>(error.InnerException).SocketErrorCode);
+        Assert.Equal(0, server.Requests);
+    }
+
+    [Theory]
+    [InlineData("localhost:8080")]
+    [InlineData("restate:8080")]
+    [InlineData("tcp://localhost:8080")]
+    [InlineData("file:///restate")]
+    public void AddressThatIsNotHttp_IsRefusedAtOnce(string address)
+    {
+        var uri = new Uri(address);
+        var good = new Uri("http://localhost:8080");
+        var admin = new RestateClientOptions { AdminAddress = uri };
+
+        Assert.Throws<ArgumentException>(() => new RestateClient(address));
+        Assert.Throws<ArgumentException>(() => new RestateClient(address, new RestateClientOptions()));
+        Assert.Throws<ArgumentException>(() => new RestateClient(uri));
+        Assert.Throws<ArgumentException>(() => new RestateClient(uri, new RestateClientOptions()));
+        Assert.Throws<ArgumentException>(() => new RestateClient(good, admin));
+        Assert.Throws<ArgumentException>(() => new RestateClient(good.OriginalString, admin));
+    }
+
+    [Theory]
+    [InlineData("http://localhost:8080")]
+    [InlineData("HTTPS://restate.example.com/ingress/")]
+    [InlineData("http://user:secret@[::1]:8080")]
+    public void HttpAddress_IsAccepted(string address)
+    {
+        using var plain = new RestateClient(address);
+        using var configured = new RestateClient(address, new RestateClientOptions { AdminAddress = new Uri(address) });
+    }
+
+    /// <summary>A handler of the caller can give another scheme a meaning, as service discovery does.</summary>
+    [Fact]
+    public async Task AnotherSchemeOnAnOwnHttpClient_IsLeftToItsHandler()
+    {
+        var handler = new RestateClientTests.StubHandler();
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https+http://restate") };
+        using var client = new RestateClient(http,
+            new RestateClientOptions { AdminAddress = new Uri("https+http://restate-admin") });
+
+        await client.Attach<object>("inv-1");
+        Assert.Equal("https+http://restate/restate/attach/inv-1", handler.LastRequest!.RequestUri!.AbsoluteUri);
+
+        await client.Cancel("inv-1");
+        Assert.Equal("https+http://restate-admin/invocations/inv-1/cancel", handler.LastRequest.RequestUri!.AbsoluteUri);
+    }
+
     [Fact]
     public async Task Connections_UseTcpKeepAlive()
     {

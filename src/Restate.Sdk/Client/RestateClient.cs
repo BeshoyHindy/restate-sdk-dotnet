@@ -73,7 +73,7 @@ public sealed class RestateClient : IDisposable
     ///     The Restate ingress URL (e.g., "http://localhost:8080"). A path on it is kept as a prefix.
     /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="baseUrl" /> is <see langword="null" />.</exception>
-    /// <exception cref="ArgumentException"><paramref name="baseUrl" /> is empty.</exception>
+    /// <exception cref="ArgumentException"><paramref name="baseUrl" /> is not an http or https address.</exception>
     /// <exception cref="UriFormatException"><paramref name="baseUrl" /> is not a valid URI.</exception>
     public RestateClient(string baseUrl) : this(CreateBaseUri(baseUrl))
     {
@@ -90,7 +90,10 @@ public sealed class RestateClient : IDisposable
     /// <exception cref="ArgumentNullException">
     ///     <paramref name="baseUrl" /> or <paramref name="options" /> is <see langword="null" />.
     /// </exception>
-    /// <exception cref="ArgumentException"><paramref name="baseUrl" /> is empty.</exception>
+    /// <exception cref="ArgumentException">
+    ///     <paramref name="baseUrl" />, or the admin address in <paramref name="options" />, is not an http
+    ///     or https address.
+    /// </exception>
     /// <exception cref="UriFormatException"><paramref name="baseUrl" /> is not a valid URI.</exception>
     public RestateClient(string baseUrl, RestateClientOptions options) : this(CreateBaseUri(baseUrl), options)
     {
@@ -104,9 +107,11 @@ public sealed class RestateClient : IDisposable
     ///     The Restate ingress URI (e.g., <c>http://localhost:8080</c>). A path on it is kept as a prefix.
     /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="baseUrl" /> is <see langword="null" />.</exception>
+    /// <exception cref="ArgumentException"><paramref name="baseUrl" /> is not an http or https address.</exception>
     public RestateClient(Uri baseUrl)
     {
         ArgumentNullException.ThrowIfNull(baseUrl);
+        RequireHttp(baseUrl, "ingress", nameof(baseUrl));
         _http = IngressHttpClient.Create(baseUrl);
         _ownsClient = true;
     }
@@ -122,10 +127,17 @@ public sealed class RestateClient : IDisposable
     /// <exception cref="ArgumentNullException">
     ///     <paramref name="baseUrl" /> or <paramref name="options" /> is <see langword="null" />.
     /// </exception>
+    /// <exception cref="ArgumentException">
+    ///     <paramref name="baseUrl" />, or the admin address in <paramref name="options" />, is not an http
+    ///     or https address.
+    /// </exception>
     public RestateClient(Uri baseUrl, RestateClientOptions options)
     {
         ArgumentNullException.ThrowIfNull(baseUrl);
         ArgumentNullException.ThrowIfNull(options);
+        RequireHttp(baseUrl, "ingress", nameof(baseUrl));
+        if (options.AdminAddress is { } adminAddress)
+            RequireHttp(adminAddress, "admin API", nameof(options));
         _http = IngressHttpClient.Create(baseUrl);
         _ownsClient = true;
         _options = options;
@@ -293,6 +305,19 @@ public sealed class RestateClient : IDisposable
             };
         }
     }
+
+    /// <summary>
+    ///     Refuses an address without <c>http://</c> or <c>https://</c>: .NET reads <c>localhost:8080</c> as
+    ///     an address with the scheme <c>localhost</c>. Not for the <see cref="HttpClient" /> of the
+    ///     caller, whose handlers can give another scheme a meaning, as service discovery does.
+    /// </summary>
+    private static void RequireHttp(Uri address, string name, string paramName)
+    {
+        if (!address.IsAbsoluteUri || (address.Scheme != Uri.UriSchemeHttp && address.Scheme != Uri.UriSchemeHttps))
+            throw new ArgumentException(
+                $"The address of the Restate {name} must start with http:// or https://.", paramName);
+    }
+
     private static Uri CreateBaseUri(string baseUrl)
     {
         ArgumentException.ThrowIfNullOrEmpty(baseUrl);
