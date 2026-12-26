@@ -45,6 +45,13 @@ public static class ServiceDefinitionRegistry
 
     internal static InvalidOperationException NoGeneratedCode(Type serviceType)
     {
+        if (!serviceType.IsDefined(typeof(ServiceAttribute), false) &&
+            !serviceType.IsDefined(typeof(VirtualObjectAttribute), false) &&
+            !serviceType.IsDefined(typeof(WorkflowAttribute), false))
+            return new InvalidOperationException(
+                $"The class '{serviceType.FullName}' is not a Restate service, because it has no [Service], " +
+                "[VirtualObject] or [Workflow] of its own. Put one of them on the class, and [Handler] on its methods.");
+
         return new InvalidOperationException(
             $"There is no generated code for the service '{serviceType.FullName}'. It has to be a C# class, not a record, " +
             "with [Service], [VirtualObject] or [Workflow]. The class has to be public, not abstract and not inside " +

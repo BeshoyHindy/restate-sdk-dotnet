@@ -75,7 +75,10 @@ public static class RestateEndpointRouteBuilderExtensions
     /// <seealso href="https://beshoyhindy.github.io/restate-sdk-dotnet/guide/hosting.html#aspnet-core">Hosting guide</seealso>
     public static IEndpointRouteBuilder MapRestate(this IEndpointRouteBuilder endpoints)
     {
-        var registry = endpoints.ServiceProvider.GetRequiredService<ServiceRegistry>();
+        var registry = endpoints.ServiceProvider.GetService<ServiceRegistry>() ??
+                       throw new InvalidOperationException(
+                           "MapRestate found no Restate services. Before you build the app, call " +
+                           "builder.Services.AddRestate(...), or AddRestateGenerated(...) for Native AOT.");
         var handler = endpoints.ServiceProvider.GetRequiredService<InvocationHandler>();
 
         // Registered by AddRestate when identity keys are configured; null → no verification.
