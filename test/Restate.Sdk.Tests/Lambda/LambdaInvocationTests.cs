@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Amazon.Lambda.APIGatewayEvents;
 using Amazon.Lambda.Core;
+using Amazon.Lambda.Serialization.SystemTextJson;
 using Google.Protobuf;
 using Restate.Sdk.Internal.Protocol;
 using Gen = Restate.Sdk.Internal.Protocol.Generated;
@@ -160,6 +161,22 @@ public class LambdaInvocationTests
 
         Assert.Equal(200, response.StatusCode);
         Assert.Contains("LambdaProbe", response.Body, StringComparison.Ordinal);
+    }
+
+    // Function URLs send this format, and so do HTTP APIs by default. It has rawPath instead of path.
+    [Theory]
+    [InlineData("/discover")]
+    [InlineData("/invoke/LambdaProbe/Length")]
+    public async Task EventInPayloadFormat2_Gets404ThatNamesTheReason(string path)
+    {
+        using var json = new MemoryStream(Encoding.UTF8.GetBytes(
+            $$"""{"version":"2.0","routeKey":"$default","rawPath":"{{path}}","headers":{},"isBase64Encoded":false}"""));
+
+        var response = await new Function().FunctionHandler(
+            new DefaultLambdaJsonSerializer().Deserialize<APIGatewayProxyRequest>(json), new FakeLambdaContext());
+
+        Assert.Equal(404, response.StatusCode);
+        Assert.Contains("Payload format 2.0", response.Body, StringComparison.Ordinal);
     }
 
     [Theory]
