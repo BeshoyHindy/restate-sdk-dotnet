@@ -1052,12 +1052,42 @@ public class RestateClientTests
     public async Task SuccessResponse_ReturnsResultWithoutThrowing()
     {
         var (client, handler) = CreateClient();
-        handler.ResponseHeaders["x-restate-error-source"] = "ingress";
-        handler.ResponseBody = """{"message":"hello Ada"}""";
+        // A result can have a field with this name. Only the header marks a failure.
+        handler.ResponseBody = """{"message":"hello Ada","source":"invocation"}""";
 
         var response = await client.Service("Greeter").Call("Greet", ClientTestJsonContext.Default.GreetResponse);
 
         Assert.Equal("hello Ada", response.Message);
+    }
+
+    /// <summary>Restate answers with the code of the <see cref="TerminalException" />, which can be any number.</summary>
+    [Theory]
+    [InlineData(200, """{"message":"no stock","code":"200","source":"invocation"}""", "no stock")]
+    [InlineData(202, """{"message":"no stock","code":"202","source":"invocation"}""", "no stock")]
+    [InlineData(204, "", "The Restate ingress request failed with status 204 (NoContent).")]
+    public async Task FailedHandlerWithASuccessCode_Throws(int code, string body, string message)
+    {
+        var (client, handler) = CreateClient();
+        handler.ResponseStatusCode = (HttpStatusCode)code;
+        handler.ResponseHeaders["x-restate-error-source"] = "invocation";
+        handler.ResponseBody = body;
+        var service = client.Service("Orders");
+        var typeInfo = ClientTestJsonContext.Default.GreetResponse;
+
+        await AssertFails(() => service.Call<GreetResponse>("Place"));
+        await AssertFails(() => service.Call("Place", typeInfo));
+        await AssertFails(() => client.Attach<GreetResponse>("inv-1"));
+        await AssertFails(() => client.Attach("inv-1", typeInfo));
+        await AssertFails(() => client.GetOutput<GreetResponse>("inv-1"));
+        await AssertFails(() => client.GetOutput("inv-1", typeInfo));
+
+        async Task AssertFails(Func<Task> operation)
+        {
+            var error = await Assert.ThrowsAsync<RestateIngressException>(operation);
+            Assert.Equal(message, error.Message);
+            Assert.Equal((HttpStatusCode)code, error.StatusCode);
+            Assert.Equal("invocation", error.ErrorSource);
+        }
     }
 
     [Fact]

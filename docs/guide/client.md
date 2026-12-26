@@ -101,7 +101,7 @@ Only the first answer to an awakeable counts.
 
 ## Errors
 
-When Restate answers with an error status, the client throws a `RestateIngressException`. It derives from `HttpRequestException`.
+When the handler fails or Restate answers with an error status, the client throws a `RestateIngressException`. It derives from `HttpRequestException`.
 
 ```csharp fragment
 try
@@ -117,7 +117,7 @@ catch (RestateIngressException error)
 
 | Property | Content |
 |---|---|
-| `StatusCode` | The HTTP status. For an error of the handler, the code of its `TerminalException` |
+| `StatusCode` | The HTTP status. For an error of the handler, the code of its `TerminalException`. Do not use a code from 200 to 299 there: with a server before 1.7.4, the client takes the error for a result |
 | `Message` | The message of the handler or of Restate. If the answer is not from Restate, for example from a gateway, the first 2000 characters of its text |
 | `ErrorSource` | `invocation` if the handler failed, `ingress` if Restate refused the request, null if the server does not say. Servers before 1.7.4 do not |
 | `ErrorCode` | The code in the body of the answer. Restate 1.8 repeats the HTTP status there |
