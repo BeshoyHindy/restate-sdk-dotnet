@@ -59,8 +59,8 @@ internal static class RestateMetrics
 
     private static readonly Histogram<long> ReplayedCommands = Meter.CreateHistogram<long>(
         "restate.sdk.journal.replayed_commands",
-        "{command}",
-        "Journal commands replayed per invocation attempt, including the input command.");
+        "{entry}",
+        "Journal entries that exist when an invocation attempt starts: commands, including the input command, and notifications.");
 
     /// <summary>
     ///     Records all invocation instruments for a single completed invocation attempt.

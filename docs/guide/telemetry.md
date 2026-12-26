@@ -74,7 +74,7 @@ Three instruments are recorded once per invocation attempt — never per journal
 |------------|------|------|---------|
 | `restate.sdk.invocations` | `Counter<long>` | `{invocation}` | Completed invocation attempts |
 | `restate.sdk.invocation.duration` | `Histogram<double>` | `s` | Duration of the attempt in seconds |
-| `restate.sdk.journal.replayed_commands` | `Histogram<long>` | `{command}` | Journal commands replayed for the attempt, including the input command |
+| `restate.sdk.journal.replayed_commands` | `Histogram<long>` | `{entry}` | Journal entries that exist when the attempt starts: commands, including the input command, and notifications, such as the result of a step |
 
 `restate.sdk.invocations` and `restate.sdk.invocation.duration` carry three tags:
 
@@ -125,7 +125,7 @@ with `ActivityKind.Server`. Its parent is the first of these that exists:
 | `rpc.service` | At start — mirrors `restate.service` for OpenTelemetry RPC conventions |
 | `rpc.method` | At start — mirrors `restate.handler` |
 | `rpc.system` | At start — always `restate` |
-| `restate.journal.commands` | At completion — journal commands the invocation holds by the end of the attempt |
+| `restate.journal.commands` | At completion — journal commands the handler reached in the attempt, including the input command but not the output |
 | `restate.replayed` | At completion — `true` when the attempt resumed an existing journal |
 
 The span status is set to `Error` when the attempt ends in a `TerminalException`, a protocol
