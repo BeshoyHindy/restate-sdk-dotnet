@@ -202,21 +202,22 @@ public sealed class RestateClient : IDisposable
 
     /// <summary>
     ///     Throws a <see cref="RestateIngressException" /> when the ingress returned a non-success
-    ///     status, carrying everything the server reported about it: the
+    ///     status or an error source, carrying everything the server reported about it: the
     ///     <c>x-restate-error-source</c> header and the <c>source</c>, <c>code</c> and
     ///     <c>message</c> fields of the JSON error body (restate-server 1.7.4 and newer).
     ///     Servers that report none of it still produce the exception, with nulls.
+    ///     A handler can fail with a success code, such as <c>new TerminalException("...", 200)</c>, and
+    ///     then only the header tells its failure from a result.
     ///     Nothing on this path throws on its own — a body that cannot be read or parsed must
     ///     never mask the failure it describes.
     /// </summary>
     private static async Task EnsureIngressSuccessAsync(HttpResponseMessage response, CancellationToken ct)
     {
-        if (response.IsSuccessStatusCode)
-            return;
-
         var headerSource = response.Headers.TryGetValues(ErrorSourceHeader, out var values)
             ? values.FirstOrDefault()
             : null;
+        if (response.IsSuccessStatusCode && headerSource is null)
+            return;
 
         string? body = null;
         try

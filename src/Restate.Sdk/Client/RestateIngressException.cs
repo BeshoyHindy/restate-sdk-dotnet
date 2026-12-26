@@ -3,7 +3,9 @@ using System.Net;
 namespace Restate.Sdk.Client;
 
 /// <summary>
-///     Thrown when a Restate ingress request returns a non-success status.
+///     Thrown when a Restate ingress request returns a non-success status, or the failure of a
+///     handler. A handler can fail with any code, also 200. Servers before 1.7.4 do not mark such a
+///     failure, and the client then takes it for a result.
 ///     <para>
 ///         <see cref="ErrorSource" /> distinguishes a failure the ingress itself produced (for
 ///         example an unknown service, a rejected request, or an overload) from one produced by the
