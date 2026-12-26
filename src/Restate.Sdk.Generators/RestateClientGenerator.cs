@@ -432,8 +432,9 @@ public sealed class RestateClientGenerator : IIncrementalGenerator
         }
 
         var serializationSource = SerializationContextEmitter.Generate(distinct);
-        spc.AddSource("RestateSerializationContext.g.cs",
-            SourceText.From(serializationSource, Encoding.UTF8));
+        if (serializationSource is not null)
+            spc.AddSource("RestateSerializationContext.g.cs",
+                SourceText.From(serializationSource, Encoding.UTF8));
 
         var factorySource = ClientFactoryEmitter.Generate(distinct);
         spc.AddSource("RestateClientFactory.g.cs",

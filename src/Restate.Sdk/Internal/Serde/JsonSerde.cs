@@ -9,9 +9,9 @@ using Restate.Sdk.Internal.Serde;
 namespace Restate.Sdk
 {
     /// <summary>
-    ///     Static utility providing the default <see cref="JsonSerializerOptions" /> for Restate serialization.
-    ///     Source-generated code calls <see cref="Configure" /> at module init to wire in a
-    ///     <c>JsonSerializerContext</c> for AOT-compatible serialization.
+    ///     The <see cref="JsonSerializerOptions" /> for the values that every service in the process sends and stores.
+    ///     Property names are camel case until the app calls <see cref="Configure" />, or passes a
+    ///     <c>JsonSerializerContext</c> to <c>AddRestateGenerated</c>, which calls it.
     /// </summary>
     [UnconditionalSuppressMessage("AOT", "IL2026:RequiresUnreferencedCode",
         Justification = "Default used only as fallback; source-generated context replaces it in AOT scenarios.")]
@@ -19,15 +19,15 @@ namespace Restate.Sdk
         Justification = "Default used only as fallback; source-generated context replaces it in AOT scenarios.")]
     public static class JsonSerde
     {
-        private static JsonSerializerOptions _options = RestateJson.Build(JsonSerializerOptions.Default);
+        private static JsonSerializerOptions _options =
+            RestateJson.Build(new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
 
         /// <summary>Returns the configured <see cref="JsonSerializerOptions" /> used by the SDK.</summary>
         [EditorBrowsable(EditorBrowsableState.Never)]
         public static JsonSerializerOptions SerializerOptions => Volatile.Read(ref _options);
 
         /// <summary>
-        ///     Configures the default serializer options. Called by generated code
-        ///     to wire in source-generated <c>JsonSerializerContext</c> for AOT compatibility.
+        ///     Replaces the options for every service in the process. The last call counts.
         ///     The SDK works on a copy, so later changes to <paramref name="options" /> have no effect.
         /// </summary>
         [EditorBrowsable(EditorBrowsableState.Never)]
