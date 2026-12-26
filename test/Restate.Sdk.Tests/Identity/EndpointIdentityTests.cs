@@ -171,6 +171,19 @@ public class EndpointIdentityTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Discover_KeysConfigured_UnreadableTokenRejected()
+    {
+        var request = CreateRequest(HttpMethod.Get, "/discover", signed: false);
+        request.Headers.Add(RequestIdentityVerifier.SignatureSchemeHeader, "v1");
+        request.Headers.Add(RequestIdentityVerifier.JwtHeader,
+            IdentityTestHelpers.CreateJwt(_privateKey, """{"alg":"\ud800"}""", "{}"));
+
+        var response = await Secured.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
     public async Task Discover_KeysConfigured_RepeatedSchemeHeaderRejected()
     {
         var request = CreateRequest(HttpMethod.Get, "/discover", signed: true);
