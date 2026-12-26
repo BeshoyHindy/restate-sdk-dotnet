@@ -15,7 +15,8 @@ internal sealed class HandlerInfo : IEquatable<HandlerInfo>
         long? abortTimeoutMs = null,
         long? idempotencyRetentionMs = null,
         long? journalRetentionMs = null,
-        bool ingressPrivate = false)
+        bool ingressPrivate = false,
+        bool inputCanBeNull = false)
     {
         Name = name;
         MethodName = methodName;
@@ -30,6 +31,7 @@ internal sealed class HandlerInfo : IEquatable<HandlerInfo>
         IdempotencyRetentionMs = idempotencyRetentionMs;
         JournalRetentionMs = journalRetentionMs;
         IngressPrivate = ingressPrivate;
+        InputCanBeNull = inputCanBeNull;
     }
 
     public string Name { get; }
@@ -45,6 +47,7 @@ internal sealed class HandlerInfo : IEquatable<HandlerInfo>
     public long? IdempotencyRetentionMs { get; }
     public long? JournalRetentionMs { get; }
     public bool IngressPrivate { get; }
+    public bool InputCanBeNull { get; }
 
     public bool Equals(HandlerInfo? other)
     {
@@ -61,7 +64,8 @@ internal sealed class HandlerInfo : IEquatable<HandlerInfo>
                && AbortTimeoutMs == other.AbortTimeoutMs
                && IdempotencyRetentionMs == other.IdempotencyRetentionMs
                && JournalRetentionMs == other.JournalRetentionMs
-               && IngressPrivate == other.IngressPrivate;
+               && IngressPrivate == other.IngressPrivate
+               && InputCanBeNull == other.InputCanBeNull;
     }
 
     public override bool Equals(object? obj)
@@ -88,6 +92,7 @@ internal sealed class HandlerInfo : IEquatable<HandlerInfo>
             hash = hash * 31 + (IdempotencyRetentionMs?.GetHashCode() ?? 0);
             hash = hash * 31 + (JournalRetentionMs?.GetHashCode() ?? 0);
             hash = hash * 31 + IngressPrivate.GetHashCode();
+            hash = hash * 31 + InputCanBeNull.GetHashCode();
             return hash;
         }
 #else
@@ -105,6 +110,7 @@ internal sealed class HandlerInfo : IEquatable<HandlerInfo>
         hash.Add(IdempotencyRetentionMs);
         hash.Add(JournalRetentionMs);
         hash.Add(IngressPrivate);
+        hash.Add(InputCanBeNull);
         return hash.ToHashCode();
 #endif
     }

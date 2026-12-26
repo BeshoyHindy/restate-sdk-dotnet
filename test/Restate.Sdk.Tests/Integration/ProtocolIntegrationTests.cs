@@ -664,7 +664,7 @@ public class ProtocolIntegrationTests
     }
 
     [Fact]
-    public async Task HandleAsync_NullInput_ProducesError()
+    public async Task HandleAsync_NullInput_FailsTheInvocation()
     {
         var startPayload = BuildStartMessagePayload("test-inv-2", 1, "test-key", 99);
 
@@ -696,10 +696,11 @@ public class ProtocolIntegrationTests
         Assert.True(responseData.Length > 0, "Response stream should not be empty");
 
         var offset = 0;
-        var (errorHeader, _) = ReadFramedMessage(responseData, ref offset);
+        var (header, payload) = ReadFramedMessage(responseData, ref offset);
 
-        // Null JSON input should be rejected by the generated deserializer null check
-        Assert.Equal(MessageType.Error, errorHeader.Type);
+        // The generated deserializer refuses null, and no other attempt could accept it.
+        Assert.Equal(MessageType.OutputCommand, header.Type);
+        Assert.Equal(400u, Gen.OutputCommandMessage.Parser.ParseFrom(payload).Failure.Code);
     }
 
     [Fact]

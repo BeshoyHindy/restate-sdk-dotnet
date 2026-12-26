@@ -96,7 +96,7 @@ from version 1.10 on. To choose other buckets, add a view.
 | Value | Meaning |
 |-------|---------|
 | `success` | The handler completed and its output was journaled |
-| `terminal_error` | The handler threw a `TerminalException`, or somebody cancelled the invocation — Restate will not retry |
+| `terminal_error` | The handler threw a `TerminalException`, the [input could not be read](errors.md#input-that-cannot-be-read), or somebody cancelled the invocation — Restate will not retry |
 | `error` | The attempt failed with a retryable error |
 | `cancelled` | The token `ctx.Aborted` was cancelled before the attempt ended: the connection closed, or the time of the Lambda function ran out |
 | `suspended` | The attempt suspended waiting on pending completions or Signals; the runtime resumes it later. An attempt whose connection breaks while the handler waits usually counts here too, but can count as `cancelled`, `error` or `terminal_error` |

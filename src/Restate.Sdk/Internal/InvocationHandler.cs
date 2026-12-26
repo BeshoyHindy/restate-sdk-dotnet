@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO.Pipelines;
@@ -116,9 +115,8 @@ internal sealed class InvocationHandler
             var handlerToken = incomingCts.Token;
             var context = CreateContext(sm, service.Type, handler.IsShared, contextLogger, handlerToken);
 
-            object? input = null;
-            if (handler.InputDeserializer is not null)
-                input = handler.InputDeserializer(new ReadOnlySequence<byte>(startInfo.Input));
+            var input = InputReader.Read(
+                handler, startInfo.Input, readBefore: sm.IsReplaying, logger, startInfo.InvocationId);
 
             var serviceInstance = service.Factory(serviceProvider);
             var result = await handler.Invoker(serviceInstance, context, input, handlerToken).ConfigureAwait(false);
