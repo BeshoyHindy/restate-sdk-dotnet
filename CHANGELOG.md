@@ -5,6 +5,24 @@ All notable changes to the Restate .NET SDK will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.1](https://github.com/BeshoyHindy/restate-sdk-dotnet/compare/v0.6.0...v0.6.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* describe what replayed_commands counts ([#240](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/240)) ([393d54b](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/393d54bb7dac3a108fb9f843abe0291e446ab590))
+* do not report a failure that nobody awaits as an unobserved exception ([#248](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/248)) ([7f87560](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/7f875605baedbbf26690ac960fa30ca5db855db5))
+* end handlers when an HTTP/1.1 connection is lost silently ([#243](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/243)) ([a0b31f7](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/a0b31f7a0c72aaaf26317b5875586d2575a64bd0))
+* keep the JSON options of an app when another assembly has services ([#236](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/236)) ([9369cda](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/9369cdab0141edf84d32b40f3a7c7f21da295b11))
+* keep the services of every AddRestate call ([#242](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/242)) ([7f63e93](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/7f63e93f3ff5005ccc36adaaaac48a86daf3408a))
+* refuse a limit key that a header cannot carry ([#241](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/241)) ([1ffbecb](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/1ffbecbc7d413d9de4dd33b7cfed8ad84550dd17))
+* report a retention that is negative or depends on the language of the build machine ([#237](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/237)) ([26cb2a1](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/26cb2a1f9f1d342807e8159eb95e1036525581e4))
+* retry a step in AllSettled, Any and WaitAll when it fails with an ordinary exception ([#246](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/246)) ([84ef75f](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/84ef75f0d7aa82adb5e1b85bd5cb00e1784fa615))
+* run with Restate.Sdk.Lambda 0.5.0 and older again ([#231](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/231)) ([9299764](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/929976487488864b79de05d97d612cd87631bec1))
+* share JSON metadata between clients with default JSON options ([#244](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/244)) ([9423139](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/94231398efb675fc4b221448fedf5a99978c4325))
+* store unsigned numbers and char under NativeAOT without a JsonSerializerContext entry ([#238](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/238)) ([34971ae](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/34971ae70f5d8ef30c32796c4f059918bf50045c))
+* throw the cancellation from AllSettled, Any and WaitAll ([#247](https://github.com/BeshoyHindy/restate-sdk-dotnet/issues/247)) ([dac2c31](https://github.com/BeshoyHindy/restate-sdk-dotnet/commit/dac2c31bcf2bd511361f766e553633c205c15ca6))
+
 ## [0.6.0](https://github.com/BeshoyHindy/restate-sdk-dotnet/compare/v0.5.0...v0.6.0) (2026-12-25)
 
 
