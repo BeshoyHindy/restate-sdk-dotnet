@@ -123,7 +123,7 @@ public abstract class RestateLambdaHandler
     /// <exception cref="ArgumentNullException"><paramref name="keys" /> is <see langword="null" />.</exception>
     /// <exception cref="ArgumentException">
     ///     <paramref name="keys" /> is empty (which would silently leave verification disabled),
-    ///     or a key is malformed (wrong prefix, invalid base58, or wrong decoded length).
+    ///     or a key is malformed (wrong prefix, invalid base58, wrong decoded length, or a placeholder that anybody can sign for).
     /// </exception>
     /// <exception cref="InvalidOperationException">
     ///     Thrown when called after handler construction (e.g. from a derived-class constructor

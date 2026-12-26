@@ -82,6 +82,27 @@ internal static class Ed25519
         return CryptographicOperations.FixedTimeEquals(checkR, signature[..32]);
     }
 
+    /// <summary>
+    ///     Whether eight times <paramref name="publicKey" /> is zero. Then some signatures are valid that
+    ///     nobody made with a private key. The key of a real key pair is never one of these few points.
+    /// </summary>
+    public static bool HasSmallOrder(ReadOnlySpan<byte> publicKey)
+    {
+        if (GroupOperations.ge_frombytes_negate_vartime(out GroupElementP3 point, publicKey, 0) != 0)
+        {
+            return false; // Not a point, so no signature is valid for it.
+        }
+
+        for (int i = 0; i < 3; i++)
+        {
+            GroupOperations.ge_p3_dbl(out GroupElementP1P1 doubled, ref point);
+            GroupOperations.ge_p1p1_to_p3(out point, ref doubled);
+        }
+
+        // Eight times any point has a large order or is zero, and of those only zero has x = 0.
+        return FieldOperations.fe_isnonzero(ref point.X) == 0;
+    }
+
     /// <summary>Returns <see langword="true" /> if the little-endian scalar <paramref name="s" /> is &lt; L.</summary>
     private static bool IsCanonicalScalar(ReadOnlySpan<byte> s)
     {
