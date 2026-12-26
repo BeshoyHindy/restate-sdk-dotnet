@@ -101,6 +101,27 @@ public class EndpointIdentityTests : IAsyncLifetime
         return request;
     }
 
+    [Theory]
+    [InlineData(true, HttpStatusCode.OK)]
+    [InlineData(false, HttpStatusCode.Unauthorized)]
+    public async Task Discover_KeysInTwoAddRestateCalls_OnlyTheLastCallCounts(bool keyIsLast, HttpStatusCode expected)
+    {
+        var otherKey = IdentityTestHelpers.CreateKeyPair().SerializedKey;
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddRestate(opts => opts.WithIdentityKeys(keyIsLast ? otherKey : _serializedKey));
+        builder.Services.AddRestate(opts => opts.WithIdentityKeys(keyIsLast ? _serializedKey : otherKey));
+        builder.Services.AddRestate(opts => opts.AddService<GreeterService>());
+        await using var app = builder.Build();
+        app.MapRestate();
+        await app.StartAsync();
+        using var client = app.GetTestClient();
+
+        using var response = await client.SendAsync(CreateRequest(HttpMethod.Get, "/discover", signed: true));
+
+        Assert.Equal(expected, response.StatusCode);
+    }
+
     [Fact]
     public async Task Discover_NoKeysConfigured_UnsignedSucceeds()
     {

@@ -65,6 +65,8 @@ Add the other types with `options.AddVirtualObject<T>()` and `options.AddWorkflo
 
 `AddRestate` registers your classes as scoped services, and each attempt gets its own scope.
 
+You can call `AddRestate` more than once, for example in the app and in a library. The app serves the services of all calls. A class with the service name of an earlier one replaces it, for example in a test. If several calls set identity keys, only the last ones count.
+
 ### Register the app with Restate
 
 Restate uses HTTP/2, but ASP.NET Core answers HTTP/1.1 on a port without TLS. So tell Restate to use HTTP/1.1 for this address. Start the app on all addresses, so that the Restate container can reach it, and register it.

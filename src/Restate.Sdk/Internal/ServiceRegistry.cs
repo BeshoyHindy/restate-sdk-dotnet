@@ -24,16 +24,18 @@ internal sealed class ServiceRegistry
     {
         var registry = new ServiceRegistry();
         foreach (var type in serviceTypes)
-        {
-            var def = ServiceDefinitionRegistry.TryGet(type)
-                      ?? throw new InvalidOperationException(
-                          $"No generated service definition for '{type.Name}'. " +
-                          "Ensure the Restate source generator is enabled.");
-            registry.Register(def);
-        }
+            registry.Register(GetDefinition(type));
 
         registry.Freeze();
         return registry;
+    }
+
+    public static ServiceDefinition GetDefinition(Type serviceType)
+    {
+        return ServiceDefinitionRegistry.TryGet(serviceType)
+               ?? throw new InvalidOperationException(
+                   $"No generated service definition for '{serviceType.Name}'. " +
+                   "Ensure the Restate source generator is enabled.");
     }
 
     public void Register(ServiceDefinition service)
@@ -42,7 +44,8 @@ internal sealed class ServiceRegistry
             throw new InvalidOperationException("Cannot register services after the registry is frozen");
 
         if (!_services!.TryAdd(service.Name, service))
-            throw new InvalidOperationException($"Service '{service.Name}' is already registered");
+            throw new InvalidOperationException(
+                $"Service '{service.Name}' is already registered. Each class needs its own service name.");
 
         foreach (var handler in service.Handlers)
             if (!_handlers!.TryAdd((service.Name, handler.Name), handler))
