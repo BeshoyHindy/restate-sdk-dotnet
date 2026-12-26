@@ -9,7 +9,7 @@ namespace Restate.Sdk.Tests.Identity;
 /// <summary>
 ///     Identity enforcement in <see cref="RestateLambdaHandler.FunctionHandler" />:
 ///     signed/unsigned API Gateway proxy requests, case-insensitive header lookup,
-///     and audience validation against <see cref="APIGatewayProxyRequest.Path" />.
+///     and audience validation against the route in <see cref="APIGatewayProxyRequest.Path" />.
 /// </summary>
 public class LambdaIdentityTests
 {
@@ -208,6 +208,46 @@ public class LambdaIdentityTests
             new FakeLambdaContext());
 
         Assert.Equal(401, response.StatusCode);
+    }
+
+    // Restate signs the path relative to the deployment URL, so a token never names the prefix.
+    [Theory]
+    [InlineData("/restate/discover", "/discover", 200)]
+    [InlineData("/v1/restate/Discover", "/discover", 200)]
+    [InlineData("/invoke/discover", "/discover", 200)]
+    [InlineData("/restate/invoke/Unknown/Handler", "/invoke/Unknown/Handler", 404)]
+    [InlineData("/v1/restate/invoke/Unknown/Handler/", "/invoke/Unknown/Handler", 404)]
+    [InlineData("/restate/invoke/Unknown/discover", "/invoke/Unknown/discover", 404)]
+    public async Task UnderPrefix_SignedForTheRoute_PassesIdentityGate(string path, string audience, int statusCode)
+    {
+        var response = await new SecuredHandler().FunctionHandler(
+            CreateSignedRequest(path, audience), new FakeLambdaContext());
+
+        Assert.Equal(statusCode, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("/restate/discover", "/restate/discover")]
+    [InlineData("/restate/discover", "/invoke/GreeterService/Greet")]
+    [InlineData("/restate/invoke/GreeterService/Greet", "/restate/invoke/GreeterService/Greet")]
+    [InlineData("/restate/invoke/GreeterService/Greet", "/invoke/GreeterService/SayHello")]
+    [InlineData("/restate/invoke/GreeterService/Greet", "/invoke/OtherService/Greet")]
+    [InlineData("/restate/invoke/GreeterService/Greet", "/discover")]
+    [InlineData("/restate/invoke/GreeterService/discover", "/discover")]
+    [InlineData("/restate/invoke/greeterservice/greet", "/invoke/GreeterService/Greet")]
+    [InlineData("/restate/invoke/GreeterService/Greet/discover", "/invoke/GreeterService/Greet")]
+    [InlineData("/restate/invoke/GreeterService/Greet/more", "/invoke/GreeterService/Greet")]
+    [InlineData("/restate/invoke/GreeterService/Greet%2Finvoke%2FGreeterService%2FSayHello",
+        "/invoke/GreeterService/SayHello")]
+    [InlineData("/restate/health", "/discover")]
+    [InlineData("/restate", "")]
+    public async Task UnderPrefix_SignedForAnotherPath_Rejected(string path, string audience)
+    {
+        var response = await new SecuredHandler().FunctionHandler(
+            CreateSignedRequest(path, audience), new FakeLambdaContext());
+
+        Assert.Equal(401, response.StatusCode);
+        Assert.True(string.IsNullOrEmpty(response.Body));
     }
 
     [Fact]
