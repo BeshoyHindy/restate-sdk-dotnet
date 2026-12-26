@@ -22,4 +22,7 @@ public sealed class TerminalException : Exception
 
     /// <summary>The HTTP-like error code for this terminal error.</summary>
     public ushort Code { get; }
+
+    /// <summary>Whether this is what every open wait fails with when the invocation is cancelled.</summary>
+    internal bool IsCancellation { get; init; }
 }

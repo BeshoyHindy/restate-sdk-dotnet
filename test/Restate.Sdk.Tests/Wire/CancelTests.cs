@@ -161,4 +161,152 @@ public class CancelTests(WireHost host) : IClassFixture<WireHost>
 
         Assert.Equal("failed 409", await host.AttemptAsync(journal));
     }
+
+    [Theory]
+    [InlineData("All")]
+    [InlineData("Race")]
+    [InlineData("Any")]
+    [InlineData("AllSettled")]
+    [InlineData("WaitAll")]
+    public async Task CancelDuringACombinator_CancelsTheInvocation(string combinator)
+    {
+        var journal = WireHost.Invocation(ctx => RunInCombinatorTests.Combine(ctx, combinator,
+            ctx.CallFuture<string>("Other", "Handle", (object?)1), ctx.Awakeable<string>()));
+
+        using (var attempt = await host.OpenAsync(journal))
+        {
+            await attempt.UntilAsync(MessageType.CallCommand);
+            attempt.Send(journal.Cancel());
+            Assert.Equal("failed 409 The invocation was cancelled.", $"{await attempt.FinishAsync()} {journal.FailureMessage}");
+        }
+    }
+
+    [Theory]
+    [InlineData("All")]
+    [InlineData("Race")]
+    [InlineData("Any")]
+    [InlineData("AllSettled")]
+    [InlineData("WaitAll")]
+    public async Task CancelBeforeTheReplayOfACombinator_CancelsTheInvocation(string combinator)
+    {
+        var journal = WireHost.Invocation(async ctx =>
+        {
+            try
+            {
+                return await RunInCombinatorTests.Combine(ctx, combinator,
+                    ctx.CallFuture<string>("Other", "Handle", (object?)1), ctx.Awakeable<string>());
+            }
+            catch (TerminalException)
+            {
+                await ctx.Run("undo", () => 1);
+                throw;
+            }
+        });
+        Assert.Equal("suspended", await host.LambdaAttemptAsync(journal));
+        journal.Cancel();
+        journal.FinishCall("late");
+
+        Assert.Equal("failed 409 The invocation was cancelled.",
+            $"{await host.LambdaAttemptAsync(journal)} {journal.FailureMessage}");
+        Assert.Equal("Call Run(undo) Output", journal.Commands);
+    }
+
+    [Fact]
+    public async Task AnyWonBeforeTheCancel_KeepsItsWinner()
+    {
+        var journal = WireHost.Invocation(ctx =>
+            RunInCombinatorTests.Combine(ctx, "Any", ctx.Awakeable<string>(),
+                ctx.CallFuture<string>("Other", "Handle", (object?)1)));
+        Assert.Equal("suspended", await host.LambdaAttemptAsync(journal));
+        journal.FinishCall("call");
+        journal.Cancel();
+
+        Assert.Equal("output \"call\"", await host.LambdaAttemptAsync(journal));
+    }
+
+    /// <summary>
+    ///     The server can record a cancel before the result of a run that this attempt already used. Every
+    ///     attempt must then do the same with both.
+    /// </summary>
+    [Theory]
+    [InlineData("Any", true, "output \"run\"", "Run(work) Call Run(picked run) Output")]
+    [InlineData("Any", false, "output \"run\"", "Run(work) Call Run(picked run) Output")]
+    [InlineData("AllSettled", true, "failed 409", "Run(work) Call Run(undo) Output")]
+    [InlineData("AllSettled", false, "failed 409", "Run(work) Call Run(undo) Output")]
+    [InlineData("WaitAll", true, "output \"run\"", "Run(work) Call Run(picked run) Output")]
+    [InlineData("WaitAll", false, "output \"run\"", "Run(work) Call Run(picked run) Output")]
+    public async Task CancelBesideARunThatSucceeds_IsTheSameInEitherOrder(string combinator, bool cancelFirst, string outcome,
+        string commands)
+    {
+        var release = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var journal = WireHost.Invocation(async ctx =>
+        {
+            var run = ctx.RunAsync("work", () => release.Task);
+            var call = ctx.CallFuture<string>("Other", "Handle", (object?)1);
+            try
+            {
+                var picked = await PickAsync(ctx, combinator, run, call);
+                await ctx.Run("picked " + picked, () => 1);
+                return picked;
+            }
+            catch (TerminalException)
+            {
+                await ctx.Run("undo", () => 1);
+                throw;
+            }
+        });
+
+        using (var attempt = await host.OpenAsync(journal))
+        {
+            await attempt.UntilAsync(MessageType.CallCommand);
+            if (cancelFirst)
+            {
+                attempt.Send(journal.Cancel());
+                await Task.Delay(100); // The attempt has it before the run ends.
+            }
+
+            release.SetResult("run");
+            if (!cancelFirst)
+            {
+                await attempt.UntilAsync(MessageType.ProposeRunCompletion);
+                attempt.Send(journal.Cancel());
+            }
+
+            Assert.Equal(outcome, await attempt.FinishAsync());
+        }
+
+        Assert.Equal(commands, journal.Commands);
+        journal.RemoveOutput();
+        Assert.Equal(outcome, await host.LambdaAttemptAsync(journal));
+        Assert.Equal(commands, journal.Commands);
+    }
+
+    /// <summary>The first result of WaitAll, or what the other combinators make of the futures.</summary>
+    private static async Task<string> PickAsync(Context ctx, string combinator, params IDurableFuture<string>[] futures)
+    {
+        if (combinator != "WaitAll")
+            return await RunInCombinatorTests.Combine(ctx, combinator, futures);
+
+        await foreach (var (future, error) in ctx.WaitAll(futures))
+            if (error is null)
+                return await ((IDurableFuture<string>)future).GetResult();
+
+        return "nothing";
+    }
+
+    [Fact]
+    public async Task CancelBesideARunThatFails_CancelsAny()
+    {
+        var release = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var journal = WireHost.Invocation(ctx => RunInCombinatorTests.Combine(ctx, "Any",
+            ctx.RunAsync("work", () => release.Task), ctx.CallFuture<string>("Other", "Handle", (object?)1)));
+
+        using (var attempt = await host.OpenAsync(journal))
+        {
+            await attempt.UntilAsync(MessageType.CallCommand);
+            attempt.Send(journal.Cancel());
+            release.SetException(new TerminalException("No.", 400));
+            Assert.Equal("failed 409", await attempt.FinishAsync());
+        }
+    }
 }

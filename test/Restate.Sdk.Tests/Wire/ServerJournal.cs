@@ -67,6 +67,9 @@ internal sealed class ServerJournal
     /// </summary>
     public string Outcome { get; private set; } = "none";
 
+    /// <summary>The message the invocation failed with, or null.</summary>
+    public string? FailureMessage { get; private set; }
+
     /// <summary>The commands whose result wakes the invocation the last attempt suspended.</summary>
     public string WaitsFor { get; private set; } = "";
 
@@ -131,6 +134,7 @@ internal sealed class ServerJournal
             case MessageType.OutputCommand:
                 _entries.Add(frame);
                 var output = Gen.OutputCommandMessage.Parser.ParseFrom(frame.Payload);
+                FailureMessage = output.Failure?.Message;
                 Outcome = output.Failure is { } failed
                     ? $"failed {failed.Code}"
                     : $"output {output.Value.Content.ToStringUtf8()}";
@@ -198,6 +202,12 @@ internal sealed class ServerJournal
     public Frame Cancel()
     {
         return Add(MessageType.SignalNotification, new Gen.SignalNotificationMessage { Idx = 1, Void = new Gen.Void() });
+    }
+
+    /// <summary>Removes the output, so that another attempt replays the handler to its end.</summary>
+    public void RemoveOutput()
+    {
+        _entries.RemoveAll(entry => entry.Type == MessageType.OutputCommand);
     }
 
     /// <summary>Appends an entry a test needs without having the SDK write it.</summary>

@@ -441,6 +441,11 @@ public abstract class Context : IContext
     ///         Any other exception of its action ends the attempt, and Restate retries it.
     ///     </para>
     ///     <para>
+    ///         When the invocation is cancelled during the wait, a <c>RunAsync</c> that succeeds is still
+    ///         returned. Otherwise the <see cref="TerminalException" /> with code 409 is thrown, not an
+    ///         <see cref="AggregateException" />.
+    ///     </para>
+    ///     <para>
     ///         Inputs are inspected in delivery order and only the input handed back is
     ///         deserialized: a failed branch is read from the delivery itself, without decoding a
     ///         payload, and a replayed attempt takes the branch the original attempt took.
@@ -496,6 +501,9 @@ public abstract class Context : IContext
                 if (FindSuspension(error) is { } suspension)
                     throw suspension;
 
+            if (Array.Find(errors, IsCancellation) is { } cancellation)
+                ExceptionDispatchInfo.Capture(cancellation).Throw();
+
             throw new AggregateException("All durable futures failed.", errors);
         }
     }
@@ -511,7 +519,9 @@ public abstract class Context : IContext
     ///     attempt, so the suspension propagates instead of fabricating failure entries. A payload
     ///     that cannot be deserialized is not a failure entry either: that error propagates so the
     ///     attempt is retried. So does an exception of a <c>RunAsync</c> action that is not a
-    ///     <see cref="TerminalException" />.
+    ///     <see cref="TerminalException" />. When the invocation is cancelled during the wait, the
+    ///     <see cref="TerminalException" /> with code 409 is thrown once every <c>RunAsync</c> among the
+    ///     futures has ended.
     ///     <para>
     ///         Inputs are deserialized lazily, each one as the runtime's delivery for it is taken,
     ///         in delivery order; a failed branch is read from the delivery itself, without
@@ -527,6 +537,7 @@ public abstract class Context : IContext
             var completions = CompletionsOf(inputs);
             var taken = new bool[inputs.Length];
             var results = new SettledResult<T>[inputs.Length];
+            Exception? cancellation = null;
 
             for (var remaining = inputs.Length; remaining > 0; remaining--)
             {
@@ -535,6 +546,8 @@ public abstract class Context : IContext
                 {
                     if (FindSuspension(delivered) is { } suspension)
                         throw suspension;
+                    if (IsCancellation(delivered))
+                        cancellation = delivered;
                     results[next] = SettledResult<T>.Failure(delivered);
                     continue;
                 }
@@ -550,6 +563,8 @@ public abstract class Context : IContext
                 }
             }
 
+            if (cancellation is not null)
+                ExceptionDispatchInfo.Capture(cancellation).Throw();
             return results;
         }
     }
@@ -560,6 +575,8 @@ public abstract class Context : IContext
     ///     by an invocation abort is yielded with a <see cref="TaskCanceledException" /> as its
     ///     error rather than with none. An exception of a <c>RunAsync</c> action that is not a
     ///     <see cref="TerminalException" /> is thrown instead, so that Restate retries the attempt.
+    ///     When the invocation is cancelled during the wait, the <see cref="TerminalException" /> with
+    ///     code 409 is thrown after the last <c>RunAsync</c> has been yielded.
     ///     <para>
     ///         Inputs are deserialized lazily, each one as it is yielded; a failed branch is read
     ///         from the delivery itself, without decoding a payload. Delivery order is the order
@@ -577,6 +594,7 @@ public abstract class Context : IContext
     {
         var completions = CompletionsOf(futures);
         var taken = new bool[futures.Length];
+        Exception? cancellation = null;
 
         for (var remaining = futures.Length; remaining > 0; remaining--)
         {
@@ -598,8 +616,14 @@ public abstract class Context : IContext
                 throw suspension;
             }
 
-            yield return (futures[next], error);
+            if (IsCancellation(error))
+                cancellation = error;
+            else
+                yield return (futures[next], error);
         }
+
+        if (cancellation is not null)
+            ExceptionDispatchInfo.Capture(cancellation).Throw();
     }
 
     /// <summary>
@@ -737,6 +761,17 @@ public abstract class Context : IContext
     private static bool IsBranchFailure(Exception exception)
     {
         return exception is TerminalException or OperationCanceledException;
+    }
+
+    /// <summary>
+    ///     Whether a cancel of the invocation failed this input. <see cref="Any{T}" />,
+    ///     <see cref="AllSettled{T}" /> and <see cref="WaitAll" /> throw it only after they have taken every
+    ///     other input. The server can record a cancel before the result of a run that this attempt used
+    ///     first, so an outcome that depended on their order could change on a replay.
+    /// </summary>
+    private static bool IsCancellation(Exception? exception)
+    {
+        return exception is TerminalException { IsCancellation: true };
     }
 
     /// <summary>Finds a <see cref="SuspensionException" /> in an exception tree, unwrapping aggregates.</summary>

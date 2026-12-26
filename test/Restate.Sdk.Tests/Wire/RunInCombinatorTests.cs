@@ -103,7 +103,7 @@ public class RunInCombinatorTests(WireHost host) : IClassFixture<WireHost>
     }
 
     /// <summary>Waits for the futures and returns their results, a failed one as <c>!</c> and its type.</summary>
-    private static async Task<string> Combine(Context ctx, string combinator, params IDurableFuture<string>[] futures)
+    internal static async Task<string> Combine(Context ctx, string combinator, params IDurableFuture<string>[] futures)
     {
         switch (combinator)
         {

@@ -305,7 +305,7 @@ internal sealed partial class InvocationStateMachine
             return;
 
         Log.InvocationCancelRequested(Logger, InvocationId);
-        var cancellation = new TerminalException("The invocation was cancelled.", 409);
+        var cancellation = new TerminalException("The invocation was cancelled.", 409) { IsCancellation = true };
         var arrivalOrder = _arrivals.Next();
         _completions.FailAllWith(cancellation, arrivalOrder);
         _signalCompletions.FailAllWith(cancellation, arrivalOrder);
