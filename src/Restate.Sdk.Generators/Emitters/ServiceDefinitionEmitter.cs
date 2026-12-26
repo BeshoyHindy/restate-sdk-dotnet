@@ -24,6 +24,9 @@ internal static class ServiceDefinitionEmitter
         sb.AppendLine("    internal static void Initialize()");
         sb.AppendLine("    {");
 
+        var typedInvokers = new StringBuilder();
+        var typedInvokerCount = 0;
+
         foreach (var service in services)
         {
             var fqClass = string.IsNullOrEmpty(service.Namespace)
@@ -65,7 +68,21 @@ internal static class ServiceDefinitionEmitter
                 sb.AppendLine("                    {");
                 sb.AppendLine($"                        Name = \"{handler.Name}\",");
                 sb.AppendLine($"                        IsShared = {(handler.IsShared ? "true" : "false")},");
-                sb.AppendLine($"                        Invoker = {service.ClassName}Invokers.{handler.MethodName},");
+                var invoker = $"{service.ClassName}Invokers.{handler.MethodName}";
+                if (handler.OutputIsPolymorphic)
+                {
+                    // Bound to the type, which tells the SDK to write the discriminator of the result.
+                    var name = $"Invoke{typedInvokerCount++}";
+                    typedInvokers.AppendLine();
+                    typedInvokers.AppendLine($"    private static global::System.Threading.Tasks.Task<object?> {name}(this global::System.Type outputType,");
+                    typedInvokers.AppendLine("        object instance, global::Restate.Sdk.Context context, object? input, global::System.Threading.CancellationToken ct)");
+                    typedInvokers.AppendLine("    {");
+                    typedInvokers.AppendLine($"        return {invoker}(instance, context, input, ct);");
+                    typedInvokers.AppendLine("    }");
+                    invoker = $"typeof({handler.OutputTypeFullName}).{name}";
+                }
+
+                sb.AppendLine($"                        Invoker = {invoker},");
                 sb.AppendLine($"                        HasInput = {hasInput},");
                 sb.AppendLine($"                        HasOutput = {hasOutput},");
                 sb.AppendLine($"                        InputDeserializer = {deserializerExpr},");
@@ -89,6 +106,7 @@ internal static class ServiceDefinitionEmitter
         }
 
         sb.AppendLine("    }");
+        sb.Append(typedInvokers);
         sb.AppendLine(Readers);
         sb.AppendLine("}");
 

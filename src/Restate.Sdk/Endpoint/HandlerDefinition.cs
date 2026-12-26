@@ -40,6 +40,12 @@ public sealed class HandlerDefinition
     internal bool InputIsOptional => InputDeserializer?.Target is Type;
 
     /// <summary>
+    ///     The declared type of the result, when it has derived types that JSON tells apart. Generated code
+    ///     says this by binding the invoker to the type.
+    /// </summary>
+    internal Type? OutputType => Invoker.Target as Type;
+
+    /// <summary>
     ///     Optional documentation for this handler, shown in the Restate Admin API.
     ///     Markdown is the conventional format.
     /// </summary>

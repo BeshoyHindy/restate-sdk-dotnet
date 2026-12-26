@@ -161,7 +161,8 @@ public sealed class RestateClientGenerator : IIncrementalGenerator
                     handlerName, method.Name, isShared, inputType, outputType,
                     returnType, contextParamType, hasCt,
                     inactivityTimeoutMs, abortTimeoutMs, idempotencyRetentionMs, journalRetentionMs, ingressPrivate,
-                    inputCanBeNull, inputHasDefault, inputIsValueType, cancellationTokenName));
+                    inputCanBeNull, inputHasDefault, inputIsValueType, cancellationTokenName,
+                    IsPolymorphic(ResultOf(method.ReturnType))));
             }
         }
 
@@ -424,18 +425,30 @@ public sealed class RestateClientGenerator : IIncrementalGenerator
 
     private static string? UnwrapReturnType(ITypeSymbol type)
     {
+        return ResultOf(type)?.ToDisplayString(FullyQualifiedFormat);
+    }
+
+    /// <summary>The type inside a task, or null when the handler has no result.</summary>
+    private static ITypeSymbol? ResultOf(ITypeSymbol type)
+    {
         if (type is INamedTypeSymbol named)
         {
             var typeName = named.Name;
 
             if ((typeName == "Task" || typeName == "ValueTask") && named.TypeArguments.Length == 1)
-                return named.TypeArguments[0].ToDisplayString(FullyQualifiedFormat);
+                return named.TypeArguments[0];
 
             if (typeName == "Task" || typeName == "ValueTask" || typeName == "Void")
                 return null;
         }
 
-        return type.ToDisplayString(FullyQualifiedFormat);
+        return type;
+    }
+
+    private static bool IsPolymorphic(ITypeSymbol? type)
+    {
+        return type?.GetAttributes().Any(static attribute =>
+            attribute.AttributeClass?.ToDisplayString() == "System.Text.Json.Serialization.JsonDerivedTypeAttribute") == true;
     }
 
     private static string HintPrefix(ServiceInfo service)

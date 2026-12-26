@@ -134,7 +134,7 @@ internal sealed class InvocationHandler
             else
             {
                 var output = result is not null
-                    ? sm.SerializeObject(result)
+                    ? sm.SerializeResult(result, handler.OutputType)
                     : ReadOnlyMemory<byte>.Empty;
                 await sm.CompleteAsync(output, ct).ConfigureAwait(false);
                 outcome = InvocationOutcome.Success;
