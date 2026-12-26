@@ -1,3 +1,5 @@
+using Microsoft.CodeAnalysis.CSharp;
+
 namespace Restate.Sdk.Generators.Models;
 
 internal sealed class HandlerInfo : IEquatable<HandlerInfo>
@@ -43,6 +45,10 @@ internal sealed class HandlerInfo : IEquatable<HandlerInfo>
     }
 
     public string Name { get; }
+
+    /// <summary>The start of the method names in the client. A handler name can have characters that C# refuses.</summary>
+    public string ClientName => SyntaxFacts.IsValidIdentifier(Name) ? Name : MethodName;
+
     public string MethodName { get; }
     public bool IsShared { get; }
     public string? InputTypeFullName { get; }

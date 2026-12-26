@@ -121,3 +121,75 @@ public class SlowService
     public Task Work(Context ctx) => Task.CompletedTask;
 }
 ```
+
+## RESTATE010
+
+Severity: Error
+
+A handler is `async void`. Restate cannot wait for it: it records success at once, and an exception in the handler ends your program.
+
+Wrong: `public async void Notify(Context ctx)`. Return a `Task`.
+
+```csharp
+using Restate.Sdk;
+
+[Service]
+public class NotifyService
+{
+    [Handler]
+    public async Task Notify(Context ctx) => await ctx.Run("notify", () => Console.Out.WriteLineAsync("done"));
+}
+```
+
+## RESTATE011
+
+Severity: Error
+
+A handler takes a context that Restate does not give to it, so every attempt would fail. The kind of the service and the attribute of the handler decide:
+
+| | `[Handler]` | `[SharedHandler]` |
+|---|---|---|
+| `[Service]` | `Context` | `Context` |
+| `[VirtualObject]` | `ObjectContext` | `SharedObjectContext` |
+| `[Workflow]` | `WorkflowContext` | `SharedWorkflowContext` |
+
+A base class of that context works too, and so does an [interface](service-types.md#share-code-between-handlers) that it has.
+
+Wrong: `public Task<int> Get(ObjectContext ctx)` with `[SharedHandler]`. Such a handler can only read the state, so take a `SharedObjectContext`.
+
+```csharp
+using Restate.Sdk;
+
+[VirtualObject]
+public class StockObject
+{
+    private static readonly StateKey<int> Stock = new("stock");
+
+    [SharedHandler]
+    public async Task<int> Get(SharedObjectContext ctx) => await ctx.Get(Stock);
+}
+```
+
+## RESTATE012
+
+Severity: Error
+
+Restate refuses the name of a service or a handler, so it would not register any service of your program. A name starts with a letter, and has only these characters:
+
+- a service: `A` to `Z`, `a` to `z`, digits, `.`, `_` and `-`
+- a handler: `A` to `Z`, `a` to `z`, digits and `_`
+
+A name can also start with `_` and a letter or digit. A service cannot have the name `openapi` or one that starts with `restate`, in upper or lower case.
+
+Wrong: `[Handler(Name = "create-order")]`, or a class `RestateGreeter`. Set another `Name`.
+
+```csharp
+using Restate.Sdk;
+
+[Service(Name = "orders.v1")]
+public class RestateOrders
+{
+    [Handler(Name = "create_order")]
+    public Task CreateOrder(Context ctx) => Task.CompletedTask;
+}
+```

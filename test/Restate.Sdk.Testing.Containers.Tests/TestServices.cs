@@ -18,8 +18,10 @@ public sealed class HarnessGreeterService
 }
 
 /// <summary>A service that the server refuses to register, because it reserves names that start with "restate".</summary>
+#pragma warning disable RESTATE012 // The build refuses the name too, and the test needs a server that does.
 [Service(Name = "restate_refused")]
 public sealed class HarnessRefusedService
+#pragma warning restore RESTATE012
 {
     [Handler]
     public Task<string> Greet(Context ctx)
