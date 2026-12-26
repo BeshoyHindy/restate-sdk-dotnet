@@ -153,7 +153,8 @@ public sealed class MockContext : Context
 
     /// <summary>
     ///     Registers a typed client instance to be returned by <see cref="ServiceClient{TClient}" />,
-    ///     <see cref="ObjectClient{TClient}" />, or <see cref="WorkflowClient{TClient}" />.
+    ///     <see cref="ObjectClient{TClient}" />, or <see cref="WorkflowClient{TClient}" />, and by their
+    ///     send variants, instead of the generated client.
     /// </summary>
     public void RegisterClient<TClient>(TClient client) where TClient : class
     {
@@ -391,49 +392,55 @@ public sealed class MockContext : Context
     /// <inheritdoc />
     public override TClient ServiceClient<TClient>()
     {
-        return _clients.TryGetValue(typeof(TClient), out var c)
-            ? (TClient)c
-            : throw new NotSupportedException(MockHelpers.TypedClientNotSupported);
+        return Client<TClient>();
     }
 
     /// <inheritdoc />
     public override TClient ObjectClient<TClient>(string key)
     {
-        return _clients.TryGetValue(typeof(TClient), out var c)
-            ? (TClient)c
-            : throw new NotSupportedException(MockHelpers.TypedClientNotSupported);
+        return Client<TClient>(key);
     }
 
     /// <inheritdoc />
     public override TClient WorkflowClient<TClient>(string key)
     {
-        return _clients.TryGetValue(typeof(TClient), out var c)
-            ? (TClient)c
-            : throw new NotSupportedException(MockHelpers.TypedClientNotSupported);
+        return Client<TClient>(key);
     }
 
     /// <inheritdoc />
     public override TClient ServiceSendClient<TClient>(SendOptions? options = null)
     {
-        return _clients.TryGetValue(typeof(TClient), out var c)
-            ? (TClient)c
-            : throw new NotSupportedException(MockHelpers.TypedSendClientNotSupported);
+        return Client<TClient>(options: options);
     }
 
     /// <inheritdoc />
     public override TClient ObjectSendClient<TClient>(string key, SendOptions? options = null)
     {
-        return _clients.TryGetValue(typeof(TClient), out var c)
-            ? (TClient)c
-            : throw new NotSupportedException(MockHelpers.TypedSendClientNotSupported);
+        return Client<TClient>(key, options);
     }
 
     /// <inheritdoc />
     public override TClient WorkflowSendClient<TClient>(string key, SendOptions? options = null)
     {
-        return _clients.TryGetValue(typeof(TClient), out var c)
-            ? (TClient)c
-            : throw new NotSupportedException(MockHelpers.TypedSendClientNotSupported);
+        return Client<TClient>(key, options);
+    }
+
+    /// <summary>The client that the test registered, or the generated one, which calls and sends through this mock.</summary>
+    private TClient Client<TClient>(string? key = null, SendOptions? options = null) where TClient : class
+    {
+        if (_clients.TryGetValue(typeof(TClient), out var registered))
+            return (TClient)registered;
+
+        try
+        {
+            return ClientFactory.Create<TClient>(this, key, options);
+        }
+        catch (NotSupportedException ex)
+        {
+            throw new NotSupportedException(
+                $"There is no generated client '{typeof(TClient).Name}'. Give the mock your own one with " +
+                $"{nameof(RegisterClient)}, or use Call and Send with the names of the service and the handler.", ex);
+        }
     }
 
     /// <inheritdoc />
