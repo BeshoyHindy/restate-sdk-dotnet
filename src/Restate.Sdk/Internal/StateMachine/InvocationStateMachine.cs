@@ -143,6 +143,9 @@ internal sealed partial class InvocationStateMachine : IDisposable
     /// </summary>
     public bool InputClosed { get; private set; }
 
+    /// <summary>Whether the request broke before its end, so that Restate gets nothing more from this attempt.</summary>
+    public bool ConnectionLost { get; private set; }
+
     /// <summary>Whether a wait that cannot end in this attempt threw into the handler, so the attempt has to suspend.</summary>
     public bool ToldToSuspend => _suspension.Given;
 

@@ -52,7 +52,7 @@ public abstract class RestateLambdaHandler
     {
         Register();
         _registry = ServiceRegistry.FromTypes(_serviceTypes);
-        _handler = new InvocationHandler(_loggerFactory, _telemetryOptions);
+        _handler = new InvocationHandler(_loggerFactory, _telemetryOptions) { OnLambda = true };
         _identityVerifier = _identityKeys.Count > 0 ? RequestIdentityVerifier.FromKeys(_identityKeys) : null;
         _logger = _loggerFactory?.CreateLogger("Restate.Endpoint") ?? NullLogger.Instance;
         if (_identityVerifier is null)

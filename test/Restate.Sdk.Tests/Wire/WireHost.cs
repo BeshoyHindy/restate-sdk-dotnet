@@ -43,7 +43,6 @@ public sealed class WireHost : IAsyncLifetime
 {
     private readonly WebApplication _app;
     private readonly HttpClient _http = CreateClient();
-    private readonly ScriptedLambda _lambda = new();
 
     public WireHost() : this(RestateHost.CreateBuilder()
         .AddService<ScriptedService>()
@@ -61,6 +60,9 @@ public sealed class WireHost : IAsyncLifetime
 
     /// <summary>The version of HTTP that the server uses.</summary>
     internal Version Http { get; init; } = HttpVersion.Version20;
+
+    /// <summary>The function that <see cref="LambdaAttemptAsync" /> calls.</summary>
+    internal RestateLambdaHandler Lambda { get; init; } = new ScriptedLambda();
 
     public async Task InitializeAsync()
     {
@@ -167,7 +169,7 @@ public sealed class WireHost : IAsyncLifetime
     /// </summary>
     internal async Task<string> LambdaAttemptAsync(ServerJournal journal, TimeSpan? timeout = null)
     {
-        var response = await _lambda.FunctionHandler(new APIGatewayProxyRequest
+        var response = await Lambda.FunctionHandler(new APIGatewayProxyRequest
         {
             Path = PathOf(journal),
             Headers = new Dictionary<string, string>(journal.RequestHeaders) { ["content-type"] = journal.ContentType },
@@ -257,6 +259,14 @@ internal sealed class OpenAttempt(ServerJournal journal, ChannelWriter<byte[]> r
     public void CloseRequest()
     {
         request.TryComplete();
+    }
+
+    /// <summary>Drops the connection of the attempt, as the server does when its abort timeout fires.</summary>
+    public void Abort()
+    {
+        response.Dispose();
+        // HttpClient resets the stream once the content of the request has ended too.
+        request.TryComplete(new IOException("The connection was lost."));
     }
 
     /// <summary>Reads and records frames up to and including one of the given type.</summary>
