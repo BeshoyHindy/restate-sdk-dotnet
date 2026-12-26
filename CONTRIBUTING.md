@@ -73,7 +73,7 @@ The tests in `test/Restate.Sdk.Docs.Tests` read every fenced block of the README
 | Mark | Use it for |
 |---|---|
 | `csharp` | a complete file, which must compile without warnings |
-| `csharp fragment` | a part of a file. It compiles against the types in `Cast.cs`; add a type there if your block needs one |
+| `csharp fragment` | a part of a file. It compiles against the types in `Cast.cs`; if your block needs another type, add it there and to `docs/guide/example-services.md` |
 | `bash` | commands that end. Each line is one command |
 | `bash background` | a command that keeps running, such as `dotnet run` |
 | `shell` | a command for the reader's own project. The `README` job skips it |

@@ -7,6 +7,8 @@ Restate retries every invocation until it succeeds or fails for good. Your excep
 | `TerminalException` | The invocation fails for good, and the caller gets the error |
 | Any other exception | The attempt ends, and Restate starts another one after a pause |
 
+By default Restate makes 70 attempts, with pauses that grow to a minute, and then pauses the invocation until you resume it. This SDK cannot set other rules for one service or handler. You can [change the defaults of the server](https://docs.restate.dev/guides/error-handling), or [limit the retries of a step](#limit-the-retries-of-a-step).
+
 ## Fail for good
 
 Throw a `TerminalException` when another attempt cannot help: bad input, or a rule of your business. The code is an HTTP status, 500 if you leave it out.

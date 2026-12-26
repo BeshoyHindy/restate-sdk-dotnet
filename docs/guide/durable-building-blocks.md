@@ -4,6 +4,8 @@ A handler does its work through its context. Restate stores the result of each o
 
 Use a context, and the futures it gives you, from one thread at a time. Do not use `Task.WhenAll` or `Task.WhenAny` on them: that changes the order of the journal. Use the [combinators](#futures).
 
+The services and types in the examples are on [this page](example-services.md).
+
 ## Run a step
 
 `Run` executes your code and stores its result.
@@ -37,6 +39,7 @@ The source generator in `Restate.Sdk` writes a typed client for each service in 
 ```csharp fragment
 var greeting = await ctx.ServiceClient<IGreeterServiceClient>().GreetAsync("Alice");
 var count = await ctx.ObjectClient<ICounterObjectClient>("my-counter").AddAsync(1);
+var verified = await ctx.WorkflowClient<ISignupWorkflowClient>("alice").RunAsync(new SignupRequest("alice@example.com", "Alice"));
 ```
 
 For any other service, use the names.
@@ -72,6 +75,8 @@ var request = new EmailRequest("alice@example.com", "Welcome", "Hello, Alice!");
 var sent = await ctx.Send("EmailService", "SendEmail", request);
 await ctx.Send("EmailService", "SendEmail", request, delay: TimeSpan.FromHours(1));
 await ctx.ServiceSendClient<IEmailServiceSendClient>().SendEmailSend(request);
+await ctx.ObjectSendClient<ICounterObjectSendClient>("my-counter").AddSend(1);
+await ctx.WorkflowSendClient<ISignupWorkflowSendClient>("alice").RunSend(new SignupRequest("alice@example.com", "Alice"));
 
 // If the request is a string, write its type.
 await ctx.Send<string>("GreeterService", "Greet", "Alice");
@@ -179,7 +184,16 @@ A workflow can wait for a promise that one of its shared handlers resolves. See 
 
 ## Futures
 
-A future starts an operation without waiting for it. The combinators wait for several futures.
+A future starts an operation without waiting for it. `GetResult()` waits for its result.
+
+```csharp fragment
+var pending = ctx.CallFuture<QuoteReply>("PricingService", "Quote", new QuoteRequest("tenant-a", "widget", 1));
+await ctx.Run("write note", () => Console.Out.WriteLineAsync("asked for a quote"));
+
+QuoteReply quote = await pending.GetResult();
+```
+
+The combinators wait for several futures.
 
 ```csharp fragment
 var first = ctx.CallFuture<QuoteReply>("PricingService", "Quote", new QuoteRequest("tenant-a", "widget", 1));
@@ -209,6 +223,22 @@ A `RunAsync` counts as failed only when its action throws a `TerminalException`.
 
 > [!WARNING]
 > Avoid a `Race`, `Any` or `WaitAll` over a `RunAsync` together with a call, a timer, an awakeable or a signal. When both end at almost the same moment, a later attempt can get the other one first. The handler then takes another branch, and the invocation can fail on every attempt with error 570, a journal mismatch. A race between `RunAsync` futures only does not have this problem.
+
+`RunAsync` accepts less than `Run`: only code that returns a `Task` with a value, and no `RetryPolicy`. If your code returns nothing, let it return `true`.
+
+```csharp fragment
+var http = new HttpClient();
+
+var page = ctx.RunAsync("load page", () => http.GetStringAsync("https://example.com"));
+var note = ctx.RunAsync("write note", async () =>
+{
+    await Console.Out.WriteLineAsync("loading");
+    return true;
+});
+
+await note.GetResult();
+string html = await page.GetResult();
+```
 
 An awakeable and a signal are futures too.
 
@@ -243,6 +273,8 @@ DateTimeOffset now = await ctx.Now();
 ctx.Logger.LogInformation("Working on {Id}", id);
 ctx.Console.Log("working");
 ```
+
+In a console project, `LogInformation` needs `using Microsoft.Extensions.Logging;`.
 
 `ctx.Random` is for ids and keys, not for secrets.
 

@@ -6,7 +6,7 @@ The program needs the ASP.NET Core runtime, also when it is a console app. In a 
 
 ## Create it
 
-Create one client and keep it. In an app, register it as a singleton.
+Create one client and keep it. In an app, register it as a singleton. The examples with `WebApplication` need a web project (`dotnet new web`), and the types are on [this page](example-services.md).
 
 ```csharp
 using Restate.Sdk.Client;
@@ -199,6 +199,7 @@ builder.Services.AddHttpClient<RestateClient>(http =>
 
 - **Set the `Timeout`.** An `HttpClient` stops waiting after 100 seconds by default. That also ends a call to a handler that takes longer.
 - **With HTTP/2, allow more than one connection.** If you set `DefaultRequestVersion` to 2.0, all requests share one connection. Restate 1.8 takes 200 on it. When so many calls wait for their result, every other request waits too, also a `Send`. Give the client an `HttpClient` with `new SocketsHttpHandler { EnableMultipleHttp2Connections = true }`.
+- **For Restate Cloud**, use the ingress URL of your environment as the `BaseAddress`. Send an [API key](https://docs.restate.dev/cloud/api-keys) with the role "Invoke services": `http.DefaultRequestHeaders.Add("Authorization", $"Bearer {key}")`. This role cannot use `Cancel`.
 - **Do not start a header with `x-restate-`.** Restate 1.8 drops every such header, except the limit key that the client sends itself.
 - **`Cancel` sends your headers to the admin address too**, also an `Authorization` header that is meant for the ingress. If somebody else runs that address, cancel with a second client that has its own `HttpClient`.
 - **Remove the standard resilience handler.** It sends a request again when it fails or takes longer than 10 seconds, and gives up after 30 seconds. Without an idempotency key, each request starts another invocation, also when the handler itself has failed. The service defaults of Aspire add it to every `HttpClient`, and so does `ConfigureHttpClientDefaults(http => http.AddStandardResilienceHandler())`. To remove it from this client, call `.RemoveAllResilienceHandlers()` on the result of `AddHttpClient<RestateClient>(...)`. That needs version 9.2 or later of the package `Microsoft.Extensions.Http.Resilience`. The method is experimental, so the file also needs the line `#pragma warning disable EXTEXP0001`.

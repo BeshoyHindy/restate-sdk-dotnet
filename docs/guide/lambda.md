@@ -16,7 +16,7 @@
    </PropertyGroup>
    ```
 
-3. Derive a class from `RestateLambdaHandler` and name your services in `Register`. Each service class needs a public constructor without parameters. If the class needs something, such as an `HttpClient`, create it there or in a static field. The SDK creates a new instance for each attempt, and disposes it afterwards if the class is `IDisposable` or `IAsyncDisposable`.
+3. Delete `Class1.cs` and create `Handler.cs`. Derive a class from `RestateLambdaHandler` and name your services in `Register`. Each service class needs a public constructor without parameters. If the class needs something, such as an `HttpClient`, create it there or in a static field. The SDK creates a new instance for each attempt, and disposes it afterwards if the class is `IDisposable` or `IAsyncDisposable`. Dispose only what the instance created. What a static field holds must stay open for the next attempt.
 
    ```csharp
    using Restate.Sdk;
@@ -28,10 +28,21 @@
        public override void Register()
        {
            Bind<GreeterService>();
-           Bind<CounterObject>();
+       }
+   }
+
+   [Service]
+   public class GreeterService
+   {
+       [Handler]
+       public async Task<string> Greet(Context ctx, string name)
+       {
+           return await ctx.Run("create greeting", () => $"Hello, {name}!");
        }
    }
    ```
+
+   Add each other service, virtual object or workflow with another `Bind`.
 
 4. Publish, and create the Lambda function from the output.
 

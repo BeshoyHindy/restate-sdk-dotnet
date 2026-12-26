@@ -11,6 +11,8 @@ For AWS Lambda see [AWS Lambda](lambda.md), for a native program see [Native AOT
 
 ## RestateHost
 
+A console project is enough, as in the [README](https://github.com/BeshoyHindy/restate-sdk-dotnet#run-your-first-service). The classes are on [this page](example-services.md).
+
 ```csharp
 using Restate.Sdk.Hosting;
 
@@ -27,7 +29,25 @@ The port is 9080 if you do not set it. `WithPort(0)` takes a free port, for exam
 
 `RestateHost` listens on every network address of the computer, and `ASPNETCORE_URLS` does not change that. So others in your network can [run your handlers](request-identity.md#what-a-caller-can-do-without-keys). Set identity keys, or close the port in the firewall. To choose the address yourself, use ASP.NET Core as below.
 
+`RestateHost` reads `appsettings.json` and environment variables, for example for log levels. `dotnet publish` does not copy the file from a console project. For that, add this to the project file:
+
+```xml
+<ItemGroup>
+  <Content Include="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
+</ItemGroup>
+```
+
 ## ASP.NET Core
+
+Create a web project. In a console project, `WebApplication` does not compile.
+
+```bash
+dotnet new web -n Shop
+cd Shop
+dotnet add package Restate.Sdk
+```
+
+Replace the content of `Program.cs`.
 
 ```csharp
 using Restate.Sdk;
@@ -176,9 +196,30 @@ A `RestateHost` answers only HTTP/2, and so does an app that you switched to it.
 
 Do not probe `/discover`: with identity keys it answers 401.
 
+## In a container
+
+Both hosts need the ASP.NET Core runtime, also in a console project. So build on the image `aspnet`. On `mcr.microsoft.com/dotnet/runtime` the program does not start. This `Dockerfile` is for a project with the name `Greeter`:
+
+```text
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /src
+COPY . .
+RUN dotnet publish Greeter.csproj -c Release -o /app
+
+FROM mcr.microsoft.com/dotnet/aspnet:10.0
+WORKDIR /app
+COPY --from=build /app .
+ENTRYPOINT ["dotnet", "Greeter.dll"]
+```
+
+Put `bin` and `obj` into a file `.dockerignore`, so that the build in the container does not use those of your computer. If your project targets .NET 11, write `11.0` in both images.
+
+`RestateHost` listens on port 9080 here too. An ASP.NET Core app listens on port 8080 in this image, unless you set `ASPNETCORE_HTTP_PORTS`.
+
 ## Before you deploy
 
 - Let only your Restate server call the service: see [Request identity](request-identity.md).
+- For Restate Cloud, your service needs an address that Restate Cloud can reach, or a tunnel: see [Containers and VMs](https://docs.restate.dev/services/deploy/standalone) in the Restate documentation.
 - Give each version its own address: see [Versioning](https://docs.restate.dev/services/versioning) in the Restate documentation.
 
 ## When the app stops
