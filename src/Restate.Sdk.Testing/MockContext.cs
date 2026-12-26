@@ -256,7 +256,7 @@ public sealed class MockContext : Context
             catch (Exception ex) when (ex is not TerminalException)
             {
                 if (!policy.ShouldRetry(attempt, watch.Elapsed + skipped))
-                    throw new TerminalException($"Run '{name}' failed after {attempt} attempt(s): {ex.Message}", 500);
+                    throw new TerminalException($"Run '{name}' failed after {attempt} attempt(s): {ex.Message}", ex, 500);
 
                 skipped += policy.GetDelay(attempt - 1);
             }

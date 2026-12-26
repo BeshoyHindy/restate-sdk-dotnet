@@ -115,6 +115,7 @@ internal sealed partial class InvocationStateMachine
         CancellationToken ct)
     {
         var startTime = DateTimeOffset.UtcNow;
+        var warnings = new RetryWarnings();
         var attempt = 0;
 
         while (true)
@@ -131,13 +132,18 @@ internal sealed partial class InvocationStateMachine
             {
                 var elapsed = DateTimeOffset.UtcNow - startTime;
                 if (!policy.ShouldRetry(attempt + 1, elapsed))
-                    throw new TerminalException($"Run '{name}' failed after {attempt + 1} attempt(s): {ex.Message}", 500);
+                {
+                    Log.StepGaveUp(Logger, ex, name, attempt + 1, ServiceName, HandlerName, InvocationId);
+                    throw new TerminalException(
+                        $"Run '{name}' failed after {attempt + 1} attempt(s): {ex.Message}", ex, 500);
+                }
 
                 var delay = policy.GetDelay(attempt);
                 // A step that fails at once, without a delay and without an end, would keep a processor busy.
                 if (delay == TimeSpan.Zero && attempt >= TriesWithoutPause)
                     delay = ShortestPause;
-                Log.SideEffectRetrying(Logger, name, attempt + 1, delay, InvocationId);
+                var level = warnings.LevelOf(attempt + 1, elapsed);
+                Log.StepFailed(Logger, level, ex, name, attempt + 1, delay, ServiceName, HandlerName, InvocationId);
                 await Task.Delay(delay, ct).ConfigureAwait(false);
                 attempt++;
             }
@@ -1292,10 +1298,11 @@ internal sealed partial class InvocationStateMachine
     ///     on its own — no End frame follows. If nothing is pending, the protocol's "at least one
     ///     element" requirement cannot be met and the invocation fails retryably instead.
     /// </summary>
-    public async ValueTask SuspendAsync(CancellationToken ct)
+    /// <returns>What the attempt failed with instead, or null.</returns>
+    public async ValueTask<Exception?> SuspendAsync(CancellationToken ct)
     {
         if (State is InvocationState.Closed or InvocationState.Suspended)
-            return;
+            return null;
 
         var completionIds = _completions.CollectPendingIds();
         Exception? missingResult = null;
@@ -1316,7 +1323,7 @@ internal sealed partial class InvocationStateMachine
         {
             // Restate has no result to wait for, so only a retry executes the run again.
             await FailAsync(500, missingResult.Message, ct).ConfigureAwait(false);
-            return;
+            return missingResult;
         }
 
         completionIds.Sort();
@@ -1325,10 +1332,10 @@ internal sealed partial class InvocationStateMachine
 
         if (completionIds.Count == 0 && signalIds.Count == 0 && namedSignals.Count == 0)
         {
-            await FailAsync(500,
-                "The attempt has to suspend, but no durable operation is pending — nothing to suspend on",
-                ct).ConfigureAwait(false);
-            return;
+            var nothingPending = new InvalidOperationException(
+                "The attempt has to suspend, but no durable operation is pending — nothing to suspend on");
+            await FailAsync(500, nothingPending.Message, ct).ConfigureAwait(false);
+            return nothingPending;
         }
 
         // Set Suspended BEFORE flushing to prevent re-entry if FlushAsync throws.
@@ -1344,5 +1351,6 @@ internal sealed partial class InvocationStateMachine
         await WriteLastAsync(MessageType.Suspension,
             ProtobufCodec.CreateSuspensionMessage(NegotiatedVersion, completionIds, signalIds, namedSignals), ct)
             .ConfigureAwait(false);
+        return null;
     }
 }

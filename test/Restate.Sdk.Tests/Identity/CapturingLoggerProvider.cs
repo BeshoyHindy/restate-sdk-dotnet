@@ -6,9 +6,9 @@ namespace Restate.Sdk.Tests.Identity;
 internal sealed class CapturingLoggerProvider : ILoggerProvider
 {
     private readonly Lock _sync = new();
-    private readonly List<(int EventId, LogLevel Level, string Message)> _entries = [];
+    private readonly List<(int EventId, LogLevel Level, string Message, Exception? Error)> _entries = [];
 
-    public IReadOnlyList<(int EventId, LogLevel Level, string Message)> Entries
+    public IReadOnlyList<(int EventId, LogLevel Level, string Message, Exception? Error)> Entries
     {
         get
         {
@@ -22,9 +22,9 @@ internal sealed class CapturingLoggerProvider : ILoggerProvider
     {
     }
 
-    private void Add(int eventId, LogLevel level, string message)
+    private void Add(int eventId, LogLevel level, string message, Exception? error)
     {
-        lock (_sync) _entries.Add((eventId, level, message));
+        lock (_sync) _entries.Add((eventId, level, message, error));
     }
 
     private sealed class CapturingLogger(CapturingLoggerProvider owner) : ILogger
@@ -37,7 +37,7 @@ internal sealed class CapturingLoggerProvider : ILoggerProvider
             LogLevel logLevel, EventId eventId, TState state, Exception? exception,
             Func<TState, Exception?, string> formatter)
         {
-            owner.Add(eventId.Id, logLevel, formatter(state, exception));
+            owner.Add(eventId.Id, logLevel, formatter(state, exception), exception);
         }
     }
 }

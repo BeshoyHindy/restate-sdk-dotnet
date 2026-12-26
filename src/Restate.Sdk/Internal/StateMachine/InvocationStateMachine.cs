@@ -146,6 +146,11 @@ internal sealed partial class InvocationStateMachine : IDisposable
     /// <summary>Whether a wait that cannot end in this attempt threw into the handler, so the attempt has to suspend.</summary>
     public bool ToldToSuspend => _suspension.Given;
 
+    /// <summary>The service and the handler of the invocation, for the log.</summary>
+    public string ServiceName { get; init; } = "";
+
+    public string HandlerName { get; init; } = "";
+
     public string InvocationId { get; private set; } = "";
 
     public byte[] RawInvocationId { get; private set; } = [];
