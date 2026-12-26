@@ -116,6 +116,15 @@ sends anything:
 A limit key requires a scope; set Scope alongside LimitKey.
 ```
 
+## Allowed values
+
+- A **scope** has 1 to 36 characters: letters from `a` to `z` and `A` to `Z`, digits, `_`, `.` and `-`.
+- A **limit key** has one or two parts like that, with a `/` between them, such as `tenant-a/user-42`.
+
+An email address does not fit, and neither does a GUID with a prefix, because a GUID alone has 36
+characters. The client gets status 400 for a value that does not fit. In a handler, the attempt fails
+and Restate retries it until you correct the code.
+
 ## Which server you need
 
 In a handler, both options need service protocol V7. Restate 1.8 uses it by default, 1.7 only if the
@@ -126,7 +135,15 @@ operator switches it on. If the server chose an older version, the SDK throws an
 A scope or limit key requires service protocol V7, but the negotiated version is V6. The server must negotiate protocol V7 for this call (restate-server 1.8 does by default).
 ```
 
-The client needs Restate 1.7 or later.
+The client needs Restate 1.8, or 1.7 with the setting `RESTATE_EXPERIMENTAL_ENABLE_VQUEUES=true`.
+Without the setting, 1.7 answers with status 400:
+
+```text
+scoped invocations require vqueues to be enabled
+```
+
+Use 1.7.3 or later with this setting. Before that, a send with a delay of more than about two years
+stops the server.
 
 ## Do not change the scope of a running invocation
 

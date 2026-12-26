@@ -2,6 +2,8 @@
 
 `RestateClient` calls your handlers from any .NET program: a web app, a job, a test. It talks to the ingress of Restate, port 8080 by default. It needs Restate 1.7 or later, because older servers do not have its routes.
 
+The program needs the ASP.NET Core runtime, also when it is a console app. In a container, use the image `mcr.microsoft.com/dotnet/aspnet`. On `mcr.microsoft.com/dotnet/runtime` it does not start.
+
 ## Create it
 
 Create one client and keep it. In an app, register it as a singleton.
@@ -46,7 +48,24 @@ var quote = await client.Service("PricingService")
     .Call<QuoteReply>("Quote", request, CallOptions.WithIdempotencyKey("order-123"));
 ```
 
+A workflow refuses an idempotency key with status 400. It runs once for each workflow key, so [get its result by that key](#get-a-result-later) instead of calling it again. A second call throws with status 409.
+
 `CallOptions` and `SendOptions` also carry a [scope and a limit key](scope-and-limit-key.md).
+
+### Call a handler without an input
+
+Leave the request out. To pass options, write `request: null` before them, with the name:
+
+```csharp fragment
+var report = await client.Service("ReportService").Call<string>("Create");
+
+var once = await client.Service("ReportService")
+    .Call<string>("Create", request: null, CallOptions.WithIdempotencyKey("report-1"));
+await client.Service("ReportService")
+    .Send("Create", request: null, SendOptions.AfterDelay(TimeSpan.FromHours(1)));
+```
+
+Without the name, C# reads the `null` of a `Call` as another parameter, and the call throws an `ArgumentNullException`.
 
 ### Limit the wait
 
@@ -133,7 +152,7 @@ A typical answer for a service that is not registered:
 
 These errors do not come from Restate, and have other types:
 
-- `HttpRequestException`: the client could not connect, or the connection broke before the answer. It tries to connect for 10 seconds, unless you use your own `HttpClient`. If the connection broke, the invocation may have started, so repeat the call only if it has an idempotency key.
+- `HttpRequestException`: the client could not connect, or the connection broke before the answer. It tries to connect for 10 seconds, unless you use your own `HttpClient`. If the connection broke, the invocation may have started, so repeat the call only if it has an idempotency key. For a workflow, [get the result by its key](#get-a-result-later).
 - `TaskCanceledException`: your token was cancelled, or the time limit of your own `HttpClient` has passed. It is not an `HttpRequestException`, so catch it separately.
 - `JsonException`: the result is not JSON, or does not fit the type you asked for.
 - `InvalidOperationException`: `Cancel` without an `AdminAddress`, or an `HttpClient` without a `BaseAddress`.
@@ -149,7 +168,7 @@ These errors do not come from Restate, and have other types:
 | Id of an awakeable | Empty, or with a character other than a letter, a digit, `-`, `_` or `=` |
 | Request, or value for an awakeable | `CallOptions`, `SendOptions` or a `CancellationToken` |
 
-An address cannot contain `.` or `..` as a key, so only a handler can call an object with such a key. Other special characters are allowed: the client escapes a name, key or scope such as `a/b c?d` in the address.
+An address cannot contain `.` or `..` as a key, so only a handler can call an object with such a key. Other special characters are allowed: the client escapes a name or key such as `a/b c?d` in the address. For a scope and a limit key, Restate [allows fewer characters](scope-and-limit-key.md#allowed-values).
 
 The [ScopedClient sample](https://github.com/BeshoyHindy/restate-sdk-dotnet/tree/main/samples/ScopedClient) prints these properties for an error of a handler and for one of Restate.
 
@@ -181,6 +200,8 @@ builder.Services.AddHttpClient<RestateClient>(http =>
 - **Set the `Timeout`.** An `HttpClient` stops waiting after 100 seconds by default. That also ends a call to a handler that takes longer.
 - **With HTTP/2, allow more than one connection.** If you set `DefaultRequestVersion` to 2.0, all requests share one connection. Restate 1.8 takes 200 on it. When so many calls wait for their result, every other request waits too, also a `Send`. Give the client an `HttpClient` with `new SocketsHttpHandler { EnableMultipleHttp2Connections = true }`.
 - **Do not start a header with `x-restate-`.** Restate 1.8 drops every such header, except the limit key that the client sends itself.
+- **`Cancel` sends your headers to the admin address too**, also an `Authorization` header that is meant for the ingress. If somebody else runs that address, cancel with a second client that has its own `HttpClient`.
+- **Remove the standard resilience handler.** It sends a request again when it fails or takes longer than 10 seconds, and gives up after 30 seconds. Without an idempotency key, each request starts another invocation, also when the handler itself has failed. The service defaults of Aspire add it to every `HttpClient`, and so does `ConfigureHttpClientDefaults(http => http.AddStandardResilienceHandler())`. To remove it from this client, call `.RemoveAllResilienceHandlers()` on the result of `AddHttpClient<RestateClient>(...)`. That needs version 9.2 or later of the package `Microsoft.Extensions.Http.Resilience`. The method is experimental, so the file also needs the line `#pragma warning disable EXTEXP0001`.
 
 A client made this way ignores `RestateClientOptions`, even if you register them: it has no admin address and uses the default JSON settings. To pass options, create the client yourself. Create the options only once, because the lambda runs for every new client.
 
