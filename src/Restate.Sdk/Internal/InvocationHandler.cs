@@ -79,7 +79,11 @@ internal sealed class InvocationHandler
         using var writer = new ProtocolWriter(responseBodyWriter);
 
         using var sm = new InvocationStateMachine(reader, writer, jsonOptions, logger, protocolVersion,
-            _telemetryOptions.EnableOperationActivities);
+            _telemetryOptions.EnableOperationActivities)
+        {
+            ServiceName = service.Name,
+            HandlerName = handler.Name
+        };
         using var incomingCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         // Runs at once when the host is stopping already.
         using var stopping = _hostStopping.UnsafeRegister(
@@ -107,7 +111,8 @@ internal sealed class InvocationHandler
                 var handlerLogger = _serviceLoggers.GetOrAdd(
                     service.Name, static (name, factory) => factory.CreateLogger(name), _loggerFactory);
                 contextLogger = new ReplayAwareLogger(handlerLogger, sm);
-                invocationLogScope = handlerLogger.BeginScope(new InvocationLogScope(startInfo.InvocationId));
+                invocationLogScope = handlerLogger.BeginScope(
+                    new InvocationLogScope(startInfo.InvocationId, service.Name, handler.Name));
             }
 
             incomingTask = sm.ProcessIncomingMessagesAsync(incomingCts.Token);
@@ -118,7 +123,8 @@ internal sealed class InvocationHandler
             var context = CreateContext(sm, service.Type, handler.IsShared, contextLogger, handlerToken);
 
             var input = InputReader.Read(
-                handler, startInfo.Input, readBefore: sm.IsReplaying, logger, startInfo.InvocationId);
+                handler, startInfo.Input, readBefore: sm.IsReplaying, logger, service.Name,
+                startInfo.InvocationId);
 
             var serviceInstance = service.Factory(serviceProvider);
             var result = await handler.Invoker(serviceInstance, context, input, handlerToken).ConfigureAwait(false);
@@ -130,8 +136,7 @@ internal sealed class InvocationHandler
             }
             else if (sm.ToldToSuspend)
             {
-                outcome = InvocationOutcome.Suspended;
-                await SuspendAsync(sm, logger).ConfigureAwait(false);
+                outcome = await SuspendAsync(sm, logger, activity).ConfigureAwait(false);
             }
             else
             {
@@ -154,13 +159,13 @@ internal sealed class InvocationHandler
         catch (Exception ex) when (sm.ToldToSuspend || ex is SuspensionException)
         {
             // A wait that cannot end in this attempt threw, whatever became of its exception since.
-            outcome = InvocationOutcome.Suspended;
-            await SuspendAsync(sm, logger).ConfigureAwait(false);
+            outcome = await SuspendAsync(sm, logger, activity).ConfigureAwait(false);
         }
         catch (TerminalException ex)
         {
             outcome = InvocationOutcome.TerminalError;
-            Log.TerminalException(logger, sm.InvocationId, ex.Code);
+            Log.TerminalException(
+                logger, ex, service.Name, handler.Name, sm.InvocationId, ex.Code, ex.Message);
             activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
             try { await sm.FailTerminalAsync(ex.Code, ex.Message, CancellationToken.None).ConfigureAwait(false); }
             catch { /* Stream already broken — nothing more we can do */ }
@@ -178,14 +183,14 @@ internal sealed class InvocationHandler
         }
         catch (ProtocolException ex)
         {
-            Log.ProtocolError(logger, ex, sm.InvocationId);
+            Log.ProtocolError(logger, ex, service.Name, handler.Name, sm.InvocationId);
             activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
             try { await sm.FailAsync(500, ex.Message, CancellationToken.None).ConfigureAwait(false); }
             catch { /* Stream already broken */ }
         }
         catch (Exception ex)
         {
-            Log.InvocationFailed(logger, ex, sm.InvocationId);
+            Log.InvocationFailed(logger, ex, service.Name, handler.Name, sm.InvocationId);
             activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
             try { await sm.FailAsync(500, ex.Message, CancellationToken.None).ConfigureAwait(false); }
             catch { /* Stream already broken */ }
@@ -245,7 +250,8 @@ internal sealed class InvocationHandler
         InvocationStateMachine sm, ILogger logger, Activity? activity)
     {
         var mismatch = sm.JournalMismatch!;
-        Log.JournalMismatch(logger, sm.InvocationId, mismatch.JournalIndex, mismatch.Message);
+        Log.JournalMismatch(logger, sm.ServiceName, sm.HandlerName, sm.InvocationId, mismatch.JournalIndex,
+            mismatch.Message);
         activity?.SetStatus(ActivityStatusCode.Error, mismatch.Message);
 
         try
@@ -260,15 +266,26 @@ internal sealed class InvocationHandler
         }
     }
 
-    private static async Task SuspendAsync(InvocationStateMachine sm, ILogger logger)
+    private static async Task<InvocationOutcome> SuspendAsync(
+        InvocationStateMachine sm, ILogger logger, Activity? activity)
     {
-        Log.InvocationSuspending(logger, sm.InvocationId);
+        Exception? failure = null;
         try
         {
             await sm.UntilRunsEndAsync().ConfigureAwait(false);
-            await sm.SuspendAsync(CancellationToken.None).ConfigureAwait(false);
+            failure = await sm.SuspendAsync(CancellationToken.None).ConfigureAwait(false);
         }
         catch { /* Stream already broken — nothing more we can do */ }
+
+        if (failure is null)
+        {
+            Log.InvocationSuspending(logger, sm.InvocationId);
+            return InvocationOutcome.Suspended;
+        }
+
+        Log.InvocationFailed(logger, failure, sm.ServiceName, sm.HandlerName, sm.InvocationId);
+        activity?.SetStatus(ActivityStatusCode.Error, failure.Message);
+        return InvocationOutcome.Error;
     }
 
     private static Activity? StartActivity(

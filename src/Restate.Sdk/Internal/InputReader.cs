@@ -19,7 +19,8 @@ internal static class InputReader
     ///     Any other exception means that a new deployment can repair it.
     /// </exception>
     public static object? Read(
-        HandlerDefinition handler, ReadOnlyMemory<byte> input, bool readBefore, ILogger logger, string invocationId)
+        HandlerDefinition handler, ReadOnlyMemory<byte> input, bool readBefore, ILogger logger, string serviceName,
+        string invocationId)
     {
         if (handler.InputDeserializer is null)
             return null;
@@ -31,7 +32,7 @@ internal static class InputReader
         // An earlier attempt could read the same input, so the code has changed since.
         catch (Exception ex) when (!readBefore && ex is not TerminalException && !IsMistakeOfTheApp(ex))
         {
-            Log.InputUnreadable(logger, ex, invocationId);
+            Log.InputUnreadable(logger, ex, serviceName, handler.Name, invocationId);
             throw new TerminalException($"Failed to deserialize input: {Describe(ex, input.Span)}", ex, 400);
         }
     }

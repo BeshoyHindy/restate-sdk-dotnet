@@ -13,8 +13,10 @@ internal static partial class Log
         Message = "Invocation completed: invocationId={InvocationId}")]
     public static partial void InvocationCompleted(ILogger logger, string invocationId);
 
-    [LoggerMessage(EventId = 3, Level = LogLevel.Error, Message = "Invocation failed: invocationId={InvocationId}")]
-    public static partial void InvocationFailed(ILogger logger, Exception exception, string invocationId);
+    [LoggerMessage(EventId = 3, Level = LogLevel.Error,
+        Message = "Invocation failed: service={Service}, handler={Handler}, invocationId={InvocationId}")]
+    public static partial void InvocationFailed(
+        ILogger logger, Exception exception, string service, string handler, string invocationId);
 
     [LoggerMessage(EventId = 4, Level = LogLevel.Debug,
         Message = "Replay started: invocationId={InvocationId}, knownEntries={KnownEntries}")]
@@ -28,11 +30,15 @@ internal static partial class Log
     public static partial void SideEffectExecuted(ILogger logger, string name, string invocationId);
 
     [LoggerMessage(EventId = 7, Level = LogLevel.Warning,
-        Message = "Terminal exception: invocationId={InvocationId}, code={Code}")]
-    public static partial void TerminalException(ILogger logger, string invocationId, ushort code);
+        Message = "Terminal exception: service={Service}, handler={Handler}, invocationId={InvocationId}, " +
+                  "code={Code}, error={Error}")]
+    public static partial void TerminalException(ILogger logger, Exception exception, string service, string handler,
+        string invocationId, ushort code, string error);
 
-    [LoggerMessage(EventId = 8, Level = LogLevel.Error, Message = "Protocol error: invocationId={InvocationId}")]
-    public static partial void ProtocolError(ILogger logger, Exception exception, string invocationId);
+    [LoggerMessage(EventId = 8, Level = LogLevel.Error,
+        Message = "Protocol error: service={Service}, handler={Handler}, invocationId={InvocationId}")]
+    public static partial void ProtocolError(
+        ILogger logger, Exception exception, string service, string handler, string invocationId);
 
     [LoggerMessage(EventId = 9, Level = LogLevel.Debug,
         Message = "Invocation cancelled by client: invocationId={InvocationId}")]
@@ -55,8 +61,10 @@ internal static partial class Log
     public static partial void InvocationCancelRequested(ILogger logger, string invocationId);
 
     [LoggerMessage(EventId = 14, Level = LogLevel.Error,
-        Message = "Journal mismatch: invocationId={InvocationId}, journalIndex={JournalIndex}, detail={Detail}")]
-    public static partial void JournalMismatch(ILogger logger, string invocationId, int journalIndex, string detail);
+        Message = "Journal mismatch: service={Service}, handler={Handler}, invocationId={InvocationId}, " +
+                  "journalIndex={JournalIndex}, detail={Detail}")]
+    public static partial void JournalMismatch(
+        ILogger logger, string service, string handler, string invocationId, int journalIndex, string detail);
 
     [LoggerMessage(EventId = 15, Level = LogLevel.Warning,
         Message = "Request identity verification is disabled: no identity keys are configured, so any client " +
@@ -65,13 +73,21 @@ internal static partial class Log
     public static partial void IdentityVerificationDisabled(ILogger logger);
 
     [LoggerMessage(EventId = 16, Level = LogLevel.Warning,
-        Message = "The input cannot be read, so the invocation fails: invocationId={InvocationId}")]
-    public static partial void InputUnreadable(ILogger logger, Exception exception, string invocationId);
+        Message = "The input cannot be read, so the invocation fails: " +
+                  "service={Service}, handler={Handler}, invocationId={InvocationId}")]
+    public static partial void InputUnreadable(
+        ILogger logger, Exception exception, string service, string handler, string invocationId);
 
     [LoggerMessage(EventId = 17, Level = LogLevel.Warning,
         Message = "A request failed the identity check and got 401: {Reason}. " +
                   "More requests with the same reason are not logged for a minute.")]
     public static partial void RequestRefused(ILogger logger, string reason);
+
+    [LoggerMessage(EventId = 18, Level = LogLevel.Warning,
+        Message = "Step '{Name}' failed on try {Attempt}, and its retry policy allows no more: " +
+                  "service={Service}, handler={Handler}, invocationId={InvocationId}")]
+    public static partial void StepGaveUp(ILogger logger, Exception exception, string name, int attempt,
+        string service, string handler, string invocationId);
 
     // --- Protocol diagnostics (Trace level, zero-overhead when disabled) ---
 
@@ -115,9 +131,12 @@ internal static partial class Log
         Message = "[{InvocationId}] State transition: {OldState} -> {NewState}")]
     public static partial void StateTransition(ILogger logger, string invocationId, string oldState, string newState);
 
-    [LoggerMessage(EventId = 110, Level = LogLevel.Debug,
-        Message = "[{InvocationId}] Side effect '{Name}' retrying (attempt {Attempt}, delay {Delay})")]
-    public static partial void SideEffectRetrying(ILogger logger, string name, int attempt, TimeSpan delay, string invocationId);
+    // A warning or a line at Debug: see RetryWarnings.
+    [LoggerMessage(EventId = 110,
+        Message = "Step '{Name}' failed on try {Attempt} and runs again in {Delay}: " +
+                  "service={Service}, handler={Handler}, invocationId={InvocationId}")]
+    public static partial void StepFailed(ILogger logger, LogLevel level, Exception exception, string name, int attempt,
+        TimeSpan delay, string service, string handler, string invocationId);
 
     [LoggerMessage(EventId = 111, Level = LogLevel.Debug,
         Message = "[{InvocationId}] Cancelling invocation '{TargetInvocationId}'")]

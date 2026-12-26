@@ -41,30 +41,29 @@ internal sealed class ReplayAwareLogger : ILogger
 }
 
 /// <summary>
-///     Structured logging scope carrying the invocation ID, created once per invocation and
-///     spanning the handler execution. Implements <see cref="IReadOnlyList{T}" /> of
-///     key/value pairs so structured logging providers surface <c>InvocationId</c> as a field.
+///     Structured logging scope carrying the invocation ID, the service and the handler, created once per
+///     invocation and spanning the handler execution. Implements <see cref="IReadOnlyList{T}" /> of
+///     key/value pairs so structured logging providers surface each of them as a field.
 /// </summary>
-internal sealed class InvocationLogScope : IReadOnlyList<KeyValuePair<string, object?>>
+internal sealed class InvocationLogScope(string invocationId, string service, string handler)
+    : IReadOnlyList<KeyValuePair<string, object?>>
 {
-    private readonly string _invocationId;
     private string? _cachedToString;
 
-    public InvocationLogScope(string invocationId)
+    public KeyValuePair<string, object?> this[int index] => index switch
     {
-        _invocationId = invocationId;
-    }
+        0 => new KeyValuePair<string, object?>("InvocationId", invocationId),
+        1 => new KeyValuePair<string, object?>("Service", service),
+        2 => new KeyValuePair<string, object?>("Handler", handler),
+        _ => throw new ArgumentOutOfRangeException(nameof(index))
+    };
 
-    public KeyValuePair<string, object?> this[int index] =>
-        index == 0
-            ? new KeyValuePair<string, object?>("InvocationId", _invocationId)
-            : throw new ArgumentOutOfRangeException(nameof(index));
-
-    public int Count => 1;
+    public int Count => 3;
 
     public IEnumerator<KeyValuePair<string, object?>> GetEnumerator()
     {
-        yield return this[0];
+        for (var i = 0; i < Count; i++)
+            yield return this[i];
     }
 
     IEnumerator IEnumerable.GetEnumerator()
@@ -74,6 +73,6 @@ internal sealed class InvocationLogScope : IReadOnlyList<KeyValuePair<string, ob
 
     public override string ToString()
     {
-        return _cachedToString ??= $"InvocationId:{_invocationId}";
+        return _cachedToString ??= $"InvocationId:{invocationId} Service:{service} Handler:{handler}";
     }
 }

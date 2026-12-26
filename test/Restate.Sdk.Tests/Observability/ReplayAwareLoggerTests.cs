@@ -123,15 +123,13 @@ public class ReplayAwareLoggerTests
     }
 
     [Fact]
-    public void InvocationLogScope_CarriesInvocationId()
+    public void InvocationLogScope_CarriesInvocationIdServiceAndHandler()
     {
-        var scope = new InvocationLogScope("inv-42");
+        var scope = new InvocationLogScope("inv-42", "Orders", "Submit");
 
-        var pair = Assert.Single(scope);
-        Assert.Equal("InvocationId", pair.Key);
-        Assert.Equal("inv-42", pair.Value);
-        Assert.Equal("InvocationId:inv-42", scope.ToString());
-        Assert.Throws<ArgumentOutOfRangeException>(() => scope[1]);
+        Assert.Equal([new("InvocationId", "inv-42"), new("Service", "Orders"), new("Handler", "Submit")], scope);
+        Assert.Equal("InvocationId:inv-42 Service:Orders Handler:Submit", scope.ToString());
+        Assert.Throws<ArgumentOutOfRangeException>(() => scope[3]);
     }
 
     [Fact]
@@ -145,9 +143,7 @@ public class ReplayAwareLoggerTests
 
         var entry = Assert.Single(factory.Logger.Entries, e => e.Message == "hello from handler");
         var scope = Assert.Single(entry.Scopes.OfType<InvocationLogScope>());
-        var pair = Assert.Single(scope);
-        Assert.Equal("InvocationId", pair.Key);
-        Assert.Equal("obs-log-1", pair.Value);
+        Assert.Equal("InvocationId:obs-log-1 Service:ObsLogging Handler:LogSomething", scope.ToString());
     }
 
     /// <summary>Logs via the ILogger interface directly — CA1848 forbids extension methods here.</summary>
