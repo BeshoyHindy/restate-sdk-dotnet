@@ -198,6 +198,8 @@ QuoteReply[] quotes = await ctx.All(first, second);
 
 `ctx.RunAsync(name, action)` is `Run` as a future. Await it before the handler returns: the result of code that still runs when the attempt ends is lost. If the invocation was suspended, the next attempt runs that code again.
 
+A `RunAsync` counts as failed only when its action throws a `TerminalException`. With any other exception, the method that takes that future ends the attempt, and Restate retries the handler. This holds for all five methods.
+
 > [!WARNING]
 > Avoid a `Race`, `Any` or `WaitAll` over a `RunAsync` together with a call, a timer, an awakeable or a signal. When both end at almost the same moment, a later attempt can get the other one first. The handler then takes another branch, and the invocation can fail on every attempt with error 570, a journal mismatch. A race between `RunAsync` futures only does not have this problem.
 

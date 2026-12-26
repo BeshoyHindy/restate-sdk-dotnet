@@ -437,6 +437,10 @@ public abstract class Context : IContext
     ///     <see cref="AggregateException" /> containing all failures is thrown
     ///     (matching the TypeScript SDK's <c>RestatePromise.any</c> / JavaScript <c>AggregateError</c> semantics).
     ///     <para>
+    ///         A <c>RunAsync</c> has failed only when it throws a <see cref="TerminalException" />.
+    ///         Any other exception of its action ends the attempt, and Restate retries it.
+    ///     </para>
+    ///     <para>
     ///         Inputs are inspected in delivery order and only the input handed back is
     ///         deserialized: a failed branch is read from the delivery itself, without decoding a
     ///         payload, and a replayed attempt takes the branch the original attempt took.
@@ -506,7 +510,8 @@ public abstract class Context : IContext
     ///     never settled as failures — the operations are journaled and WILL complete on a later
     ///     attempt, so the suspension propagates instead of fabricating failure entries. A payload
     ///     that cannot be deserialized is not a failure entry either: that error propagates so the
-    ///     attempt is retried.
+    ///     attempt is retried. So does an exception of a <c>RunAsync</c> action that is not a
+    ///     <see cref="TerminalException" />.
     ///     <para>
     ///         Inputs are deserialized lazily, each one as the runtime's delivery for it is taken,
     ///         in delivery order; a failed branch is read from the delivery itself, without
@@ -553,7 +558,8 @@ public abstract class Context : IContext
     ///     Yields futures as the runtime delivers their results, in delivery order.
     ///     Each element contains the completed future and an optional error. A future canceled
     ///     by an invocation abort is yielded with a <see cref="TaskCanceledException" /> as its
-    ///     error rather than with none.
+    ///     error rather than with none. An exception of a <c>RunAsync</c> action that is not a
+    ///     <see cref="TerminalException" /> is thrown instead, so that Restate retries the attempt.
     ///     <para>
     ///         Inputs are deserialized lazily, each one as it is yielded; a failed branch is read
     ///         from the delivery itself, without decoding a payload. Delivery order is the order
@@ -619,7 +625,8 @@ public abstract class Context : IContext
     ///     and returns its index. The settled inputs are ranked afresh at every wake-up, so the
     ///     combinator takes them in the order the runtime delivered their results — the order the
     ///     journal recorded — rather than in the order the thread pool finishes deserializing
-    ///     them in, and the same journal replays to the same branch.
+    ///     them in, and the same journal replays to the same branch. Throws when that input is a
+    ///     run that failed without a result, because only another attempt can give it one.
     /// </summary>
     private static async ValueTask<int> TakeNextSettled<TFuture>(TFuture[] futures,
         RawCompletion[] completions, bool[] taken)
@@ -630,6 +637,12 @@ public abstract class Context : IContext
             var next = EarliestSettled(futures, completions, taken);
             if (next >= 0)
             {
+                var failure = completions[next].Failure;
+                if (failure is RunWithoutResultException { InnerException: { } cause })
+                    ExceptionDispatchInfo.Capture(cause).Throw();
+                if (failure is not (null or TerminalException) && futures[next] is IMockRunFuture)
+                    ExceptionDispatchInfo.Capture(failure).Throw();
+
                 taken[next] = true;
                 return next;
             }

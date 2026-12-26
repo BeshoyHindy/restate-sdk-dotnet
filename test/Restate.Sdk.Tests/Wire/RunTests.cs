@@ -185,6 +185,7 @@ public class RunTests(WireHost host) : IClassFixture<WireHost>
     [InlineData("Return")]
     [InlineData("ReturnNothing")]
     [InlineData("Throw")]
+    [InlineData("FailAnotherRun")]
     public async Task RunThatOutlivesItsAttempt_WritesNothingIntoAnotherResponse(string end)
     {
         await RepeatAsync(20, async () =>
@@ -285,6 +286,9 @@ public class RunTests(WireHost host) : IClassFixture<WireHost>
                 return null!;
             case "Throw":
                 throw new TerminalException("no", 400);
+            case "FailAnotherRun":
+                var fails = ctx.RunAsync<string>("fails", () => throw new HttpRequestException("Not now."));
+                return (await ctx.AllSettled(run, fails))[0].Value!;
             default:
                 await ctx.Call<string>("Other", "Handle", (object?)1);
                 return await run.GetResult();
