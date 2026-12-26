@@ -6,7 +6,11 @@
 | Virtual object | Kept per key | One `[Handler]` per key, any number of `[SharedHandler]` | A thing with an identity: a cart, an account, a counter |
 | Workflow | Kept per key | `Run` once per key, any number of `[SharedHandler]` | A process with a beginning and an end: a signup, an order |
 
-A handler is a public method with `[Handler]` or `[SharedHandler]`. It takes the context of its type, and at most one input. Restate knows a service by its class name and a handler by its method name. Set `Name` on the attribute to use another name.
+A service is a public C# class. The source generator does not support records, F# or Visual Basic.
+
+A handler is a public method of that class with `[Handler]` or `[SharedHandler]`. A method of a base class [does not count](diagnostics.md#restate013). A handler takes the context of its type, and at most one input.
+
+Restate knows a service by its class name and a handler by its method name. Set `Name` on the attribute to use another name. Restate [refuses some names](diagnostics.md#restate012), such as one with a hyphen for a handler.
 
 ## Service
 
@@ -114,6 +118,56 @@ public class SignupWorkflow
 public record SignupRequest(string Email, string Name);
 ```
 
+## Input that can be left out
+
+A caller can leave out the body when the parameter is nullable or has a default value.
+
+```csharp
+using Restate.Sdk;
+
+[Service]
+public class SearchService
+{
+    [Handler]
+    public Task<string> Find(Context ctx, string? text) => Task.FromResult(text ?? "everything");
+
+    [Handler]
+    public Task<string> Latest(Context ctx, int count = 10) => Task.FromResult($"{count} newest");
+}
+```
+
+Without a body, or with JSON `null`, `Find` gets null and `Latest` gets 10. A default value does not count when the class has another method with the same name. Restate learns this when you register the service. So register it again after you make an input optional, and once after you update from version 0.6.2 or older. Any other handler needs a value: see [Input that cannot be read](errors.md#input-that-cannot-be-read).
+
+## Results and inputs with derived types
+
+Mark the base type with `[JsonDerivedType]`, and declare it as the input or the result. The JSON of the result then has a `$type`, which tells the reader the derived type. A handler needs the `$type` in its input too.
+
+```csharp
+using System.Text.Json.Serialization;
+using Restate.Sdk;
+
+[Service]
+public class ShapeService
+{
+    [Handler]
+    public Task<Shape> Grow(Context ctx, Shape shape) => Task.FromResult<Shape>(shape switch
+    {
+        Circle circle => circle with { Radius = circle.Radius * 2 },
+        _ => shape
+    });
+}
+
+[JsonDerivedType(typeof(Circle), "circle")]
+[JsonDerivedType(typeof(Square), "square")]
+public abstract record Shape;
+
+public record Circle(double Radius) : Shape;
+
+public record Square(double Side) : Shape;
+```
+
+A typed client and a call with an `object` write the value as its own type, without `$type`, because other handlers take the derived type and some of them refuse a member they do not know. To send a derived value to a handler that takes the base type, name the base type: `ctx.Call<Shape, Shape>("ShapeService", "Grow", circle)` or `ctx.Send<Shape>("ShapeService", "Grow", circle)`.
+
 ## Share code between handlers
 
 A helper method can take an interface in place of a context class. It then works in every handler whose context has that interface.
@@ -149,7 +203,7 @@ The interfaces have no typed clients, combinators, `Random` or `Console`. A help
 
 ## Options of a handler
 
-`[Handler]` and `[SharedHandler]` take these options. A duration is a `TimeSpan` in text form: `"00:05:00"` is five minutes, `"7.00:00:00"` is seven days.
+`[Handler]` and `[SharedHandler]` take these options. A duration is a `TimeSpan` in text form: `"00:05:00"` is five minutes, `"7.00:00:00"` is seven days. Write 24 hours as `"1.00:00:00"`, because `"24:00:00"` [is 24 days](diagnostics.md#restate014).
 
 | Option | Meaning |
 |---|---|

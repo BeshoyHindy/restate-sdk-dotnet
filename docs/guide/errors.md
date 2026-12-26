@@ -42,8 +42,8 @@ Failed to deserialize input: required properties are missing: 'name', 'age'
 
 These inputs cannot be read:
 
-- A body that is not JSON, or that does not fit the type.
-- An empty body or `null`. With a nullable parameter, such as `string?` or `int?`, the handler gets null instead. A request through the ingress of Restate still needs `content-type: application/json`.
+- A body that is not JSON, has text after the JSON value, or does not fit the type.
+- An empty body or `null`, unless the parameter is [nullable or has a default value](service-types.md#input-that-can-be-left-out).
 - A value that a converter or constructor of yours refuses with a `JsonException`, a `FormatException`, an `ArgumentException` or an `OverflowException`. Throw a `TerminalException` there to choose the message and the code yourself.
 
 The message has nothing that the caller sent. The exception with all details is in your log, as a warning with event id 16.
