@@ -14,7 +14,7 @@ The services and types in the examples are on [this page](example-services.md).
 var http = new HttpClient();
 
 var page = await ctx.Run("load page", () => http.GetStringAsync("https://example.com"));
-var id = await ctx.Run("create id", () => Guid.NewGuid());
+var machine = await ctx.Run("read machine name", () => Environment.MachineName);
 ```
 
 Your code returns a value, a `Task` or a `ValueTask`. On the attempt that runs your code you get the object it returned. On later attempts you get a copy, read from the journal as [JSON](#json). A record of simple values survives this, such as numbers, text, dates and lists. With other types, later attempts can go on with another value, and nothing reports it:
@@ -32,6 +32,10 @@ var page = await ctx.Run("load page", run => http.GetStringAsync("https://exampl
 ```
 
 To limit the retries of a step, pass a `RetryPolicy`: see [Errors](errors.md#limit-the-retries-of-a-step).
+
+**Take ids and idempotency keys from [`ctx.Random`](#random-values-time-and-logs), not from an earlier step.** `Run` returns when your code has ended, before Restate confirms that it has stored the result. If the connection breaks at that moment, the next step can have run already. The next attempt then runs both again, and the first one returns another id.
+
+**Do not use `ctx` inside the code of a step**, for example to send a message. Later attempts do not run that code, so the journal no longer matches, and the invocation fails on every attempt with error 570. Send before or after the step.
 
 ## Call another handler
 
@@ -76,14 +80,16 @@ A send starts an invocation and does not wait for its result. A delay can be day
 var request = new EmailRequest("alice@example.com", "Welcome", "Hello, Alice!");
 
 var sent = await ctx.Send("EmailService", "SendEmail", request);
-await ctx.Send("EmailService", "SendEmail", request, delay: TimeSpan.FromHours(1));
-await ctx.ServiceSendClient<IEmailServiceSendClient>().SendEmailSend(request);
-await ctx.ObjectSendClient<ICounterObjectSendClient>("my-counter").AddSend(1);
-await ctx.WorkflowSendClient<ISignupWorkflowSendClient>("alice").RunSend(new SignupRequest("alice@example.com", "Alice"));
+_ = ctx.Send("EmailService", "SendEmail", request, delay: TimeSpan.FromHours(1));
+_ = ctx.ServiceSendClient<IEmailServiceSendClient>().SendEmailSend(request);
+_ = ctx.ObjectSendClient<ICounterObjectSendClient>("my-counter").AddSend(1);
+_ = ctx.WorkflowSendClient<ISignupWorkflowSendClient>("alice").RunSend(new SignupRequest("alice@example.com", "Alice"));
 
 // If the request is a string, write its type.
-await ctx.Send<string>("GreeterService", "Greet", "Alice");
+_ = ctx.Send<string>("GreeterService", "Greet", "Alice");
 ```
+
+**Use `await` only if you need the id of the new invocation.** It waits until Restate has assigned the id. That takes a round trip for each send, and on AWS Lambda a new attempt. With `_ =` the message goes out too, also when the send is the last thing that the handler does. If Restate refuses it, for example because the service is not registered, Restate retries the handler in both cases. If your analyzer reports CA2012, add `.AsTask()` to the send.
 
 `sent.InvocationId` identifies the new invocation. With it, a handler can cancel the invocation, wait for its result, or ask for the result without waiting.
 
@@ -94,6 +100,8 @@ var ready = await ctx.GetOutput<int?>(sent.InvocationId);
 var result = await ctx.Attach<int>(sent.InvocationId);
 await ctx.CancelInvocation(sent.InvocationId);
 ```
+
+`GetOutput` returns null while the invocation runs. Ask for a type that can be null: `GetOutput<int>` returns 0 then. A handler that has ended without a value gives null too. To tell the two apart, let it return a value.
 
 ## Wait
 
@@ -185,6 +193,8 @@ A program outside Restate cannot answer a named signal with the client. Use an a
 
 A workflow can wait for a promise that one of its shared handlers resolves. See the example in [Service types](service-types.md#workflow). `ctx.PeekPromise<T>(name)` reads it without waiting, and `ctx.RejectPromise(name, reason)` makes the wait throw a `TerminalException`.
 
+Only the first answer to a promise counts. Restate drops a later one, and the handler that sent it gets no error. To see which answer counts, call `PeekPromise` after yours. For a rejected promise it throws the `TerminalException`.
+
 ## Futures
 
 A future starts an operation without waiting for it. `GetResult()` waits for its result.
@@ -227,22 +237,6 @@ A `RunAsync` counts as failed only when its action throws a `TerminalException`.
 > [!WARNING]
 > Avoid a `Race`, `Any` or `WaitAll` over a `RunAsync` together with a call, a timer, an awakeable or a signal. When both end at almost the same moment, a later attempt can get the other one first. The handler then takes another branch, and the invocation can fail on every attempt with error 570, a journal mismatch. A race between `RunAsync` futures only does not have this problem.
 
-`RunAsync` accepts less than `Run`: only code that returns a `Task` with a value, and no `RetryPolicy`. If your code returns nothing, let it return `true`.
-
-```csharp fragment
-var http = new HttpClient();
-
-var page = ctx.RunAsync("load page", () => http.GetStringAsync("https://example.com"));
-var note = ctx.RunAsync("write note", async () =>
-{
-    await Console.Out.WriteLineAsync("loading");
-    return true;
-});
-
-await note.GetResult();
-string html = await page.GetResult();
-```
-
 An awakeable and a signal are futures too.
 
 `ctx.CallFuture` has no form with two type arguments. If the request is a string, use the typed client: `ctx.ServiceClient<IGreeterServiceClient>().GreetFuture("Alice")`.
@@ -262,6 +256,43 @@ await foreach (var (future, error) in ctx.WaitAll(approval, timeout))
 }
 
 var answer = await approval.Value;
+```
+
+### When all futures of `Any` fail
+
+The `AggregateException` is not a `TerminalException`. So Restate retries the handler, and `catch (TerminalException)` does not run your undo steps. To fail for good, turn it into one:
+
+```csharp fragment
+var first = ctx.CallFuture<QuoteReply>("PricingService", "Quote", new QuoteRequest("tenant-a", "widget", 1));
+var second = ctx.CallFuture<QuoteReply>("PricingService", "Quote", new QuoteRequest("tenant-b", "widget", 1));
+
+QuoteReply quote;
+try
+{
+    quote = await ctx.Any(first, second);
+}
+catch (AggregateException error)
+{
+    throw new TerminalException($"No quote: {error.InnerExceptions[0].Message}", 502);
+}
+```
+
+### What `RunAsync` accepts
+
+`RunAsync` accepts less than `Run`: only code that returns a `Task` with a value, and no `RetryPolicy`. If your code returns nothing, let it return `true`.
+
+```csharp fragment
+var http = new HttpClient();
+
+var page = ctx.RunAsync("load page", () => http.GetStringAsync("https://example.com"));
+var note = ctx.RunAsync("write note", async () =>
+{
+    await Console.Out.WriteLineAsync("loading");
+    return true;
+});
+
+await note.GetResult();
+string html = await page.GetResult();
 ```
 
 ## Random values, time and logs
