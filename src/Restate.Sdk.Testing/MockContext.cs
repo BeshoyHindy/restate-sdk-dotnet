@@ -309,14 +309,14 @@ public sealed class MockContext : Context
         });
         var lookupKey = key is not null ? $"{service}/{key}/{handler}" : $"{service}/{handler}";
         if (_callFailures.TryGetValue(lookupKey, out var failure))
-            throw failure;
+            return new ValueTask<TResponse>(Task.FromException<TResponse>(failure).Observed());
         if (_callResults.TryGetValue(lookupKey, out var result))
             return new ValueTask<TResponse>((TResponse)result!);
         return new ValueTask<TResponse>(default(TResponse)!);
     }
 
     /// <summary>
-    ///     Records a call and hands its result back as an already-completed future carrying a
+    ///     Records a call and hands its result or failure back as an already-completed future carrying a
     ///     deterministic invocation id, minted from the same counter as the mock's sends, so a
     ///     handler that reads <see cref="IDurableFuture{T}.InvocationId" /> sees a non-null id
     ///     under test as it does in production.
@@ -325,8 +325,10 @@ public sealed class MockContext : Context
         object? request, CallOptions options)
     {
         var call = RecordCall<TResponse>(service, key, handler, request, options, "CallFuture<T>");
-        return new CompletedFuture<TResponse>(call.IsCompletedSuccessfully ? call.Result : default!,
-            $"mock-inv-{Interlocked.Increment(ref _invocationCounter)}");
+        var invocationId = $"mock-inv-{Interlocked.Increment(ref _invocationCounter)}";
+        return call.IsCompletedSuccessfully
+            ? new CompletedFuture<TResponse>(call.Result, invocationId)
+            : new EagerFuture<TResponse>(call.AsTask(), invocationId);
     }
 
     /// <summary>Records a send, validating the flow-control options and the request as the handler paths do.</summary>
@@ -520,7 +522,18 @@ public sealed class MockContext : Context
     /// <inheritdoc />
     public override IDurableFuture<T> RunAsync<T>(string name, Func<Task<T>> action)
     {
-        return new EagerFuture<T>(action());
+        Task<T> execution;
+        try
+        {
+            execution = action();
+        }
+        catch (Exception ex)
+        {
+            // An action that is not async throws here. The handler sees it when it awaits the future.
+            execution = Task.FromException<T>(ex);
+        }
+
+        return new EagerFuture<T>(execution);
     }
 
     /// <inheritdoc />
@@ -689,9 +702,10 @@ public sealed class MockContext : Context
     {
         private readonly Task<T> _task;
 
-        public EagerFuture(Task<T> task)
+        public EagerFuture(Task<T> task, string? invocationId = null)
         {
             _task = task.Observed();
+            InvocationId = invocationId;
         }
 
         public ValueTask<T> GetResult()
@@ -704,7 +718,7 @@ public sealed class MockContext : Context
             return HandlerWait.Untyped(GetResult());
         }
 
-        public string? InvocationId => null;
+        public string? InvocationId { get; }
     }
 
     private sealed class CompletedVoidFuture : IDurableFuture
