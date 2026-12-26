@@ -118,7 +118,10 @@ internal sealed class CompletionManager<TKey> where TKey : notnull
     private readonly SuspensionNotice? _suspension;
     private readonly bool _firstDeliveryWins;
 
-    // Set once when the input stream closes. After that point no completion can ever
+    // Held while a delivery takes a wait out of the slots, so that a suspension names every wait.
+    private readonly Lock _delivering = new();
+
+    // Set once when the input stream closes or the host stops. After that point no completion can ever
     // arrive, so every pending wait — and every wait registered afterwards — is
     // unresolvable and fails with SuspensionException.
     private volatile bool _poisoned;
@@ -255,62 +258,43 @@ internal sealed class CompletionManager<TKey> where TKey : notnull
 
     public bool TryComplete(TKey entryIndex, CompletionResult result)
     {
-        if (IsRepeated(entryIndex))
-            return false;
-
-        // Stamped before the wait is resolved, so a handler woken by it already observes the
-        // position this result was delivered at.
-        var arrivalOrder = _arrivals.Next();
-
-        if (_slots.TryRemove(entryIndex, out var slot))
-        {
-            if (slot.Kind == CompletionSlot.SlotKind.Tcs)
-            {
-                // The cancel fails the wait, also when the handler registered it only just now and
-                // has not failed it yet.
-                if (_terminalFault is { } fault)
-                {
-                    FailWithFault(slot.Tcs, fault);
-                    return false;
-                }
-
-                slot.Tcs.ArrivalOrder = arrivalOrder;
-                return slot.Tcs.TrySetResult(result);
-            }
-        }
-
-        // No handler registered yet — store the result for later delivery.
-        _slots.TryAdd(entryIndex, new CompletionSlot(result, arrivalOrder));
-        return true;
+        return !IsRepeated(entryIndex) && Deliver(entryIndex, new CompletionSlot(result, _arrivals.Next()));
     }
 
     public bool TryFail(TKey entryIndex, ushort code, string message)
     {
-        if (IsRepeated(entryIndex))
-            return false;
+        return !IsRepeated(entryIndex)
+               && Deliver(entryIndex, new CompletionSlot(new TerminalException(message, code), _arrivals.Next()));
+    }
 
-        var arrivalOrder = _arrivals.Next();
-
-        if (_slots.TryRemove(entryIndex, out var slot))
+    private bool Deliver(TKey entryIndex, in CompletionSlot delivery)
+    {
+        lock (_delivering)
         {
-            if (slot.Kind == CompletionSlot.SlotKind.Tcs)
+            while (true)
             {
-                // The cancel fails the wait, also when the handler registered it only just now and
-                // has not failed it yet.
-                if (_terminalFault is { } fault)
+                if (_slots.TryRemove(entryIndex, out var slot) && slot.Kind == CompletionSlot.SlotKind.Tcs)
                 {
-                    FailWithFault(slot.Tcs, fault);
+                    // The cancel fails the wait, also when the handler registered it only just now and
+                    // has not failed it yet.
+                    if (_terminalFault is { } fault)
+                        FailWithFault(slot.Tcs, fault);
+                    else if (Settle(slot.Tcs, delivery))
+                        return true;
+
+                    // The wait suspended before its result came. The attempt has to name it, or Restate
+                    // does not start the next one, which gets the result.
+                    if (IsSuspensionFault(slot.Tcs.Task))
+                        _slots.TryAdd(entryIndex, slot);
                     return false;
                 }
 
-                slot.Tcs.ArrivalOrder = arrivalOrder;
-                return slot.Tcs.Fail(new TerminalException(message, code));
+                // No handler registered yet — store the outcome for later delivery. The handler may
+                // register the wait just now, and then it gets the outcome in the next round.
+                if (_slots.TryAdd(entryIndex, delivery))
+                    return true;
             }
         }
-
-        // No handler registered yet — store the failure for later delivery.
-        _slots.TryAdd(entryIndex, new CompletionSlot(new TerminalException(message, code), arrivalOrder));
-        return true;
     }
 
     public void CancelAll()
@@ -325,7 +309,7 @@ internal sealed class CompletionManager<TKey> where TKey : notnull
     }
 
     /// <summary>
-    ///     Marks the manager as poisoned (input stream closed) and fails every pending wait
+    ///     Marks the manager as poisoned (input stream closed, or the host stops) and fails every pending wait
     ///     with <see cref="SuspensionException" />. Idempotent. Slots holding early results
     ///     or failures are untouched — those completions were already delivered.
     /// </summary>
@@ -372,15 +356,18 @@ internal sealed class CompletionManager<TKey> where TKey : notnull
     /// </summary>
     public List<TKey> CollectPendingIds()
     {
-        var ids = new List<TKey>(_slots.Count);
-        foreach (var pair in _slots)
+        var ids = new List<TKey>();
+        lock (_delivering)
         {
-            if (pair.Value.Kind != CompletionSlot.SlotKind.Tcs)
-                continue;
+            foreach (var pair in _slots)
+            {
+                if (pair.Value.Kind != CompletionSlot.SlotKind.Tcs)
+                    continue;
 
-            var task = pair.Value.Tcs.Task;
-            if (!task.IsCompleted || IsSuspensionFault(task))
-                ids.Add(pair.Key);
+                var task = pair.Value.Tcs.Task;
+                if (!task.IsCompleted || IsSuspensionFault(task))
+                    ids.Add(pair.Key);
+            }
         }
 
         ids.Sort();
@@ -408,12 +395,19 @@ internal sealed class CompletionManager<TKey> where TKey : notnull
     /// <summary>A settled wait that keeps the position its early result or failure was delivered at.</summary>
     private static CompletionSource Resolved(in CompletionSlot slot)
     {
-        var tcs = new CompletionSource { ArrivalOrder = slot.ArrivalOrder };
-        if (slot.Kind == CompletionSlot.SlotKind.Result)
-            tcs.SetResult(slot.Result);
-        else
-            tcs.Fail(slot.Exception);
+        var tcs = new CompletionSource();
+        Settle(tcs, slot);
         return tcs;
+    }
+
+    /// <summary>Hands a delivered outcome to a wait. Returns false when the wait has already settled.</summary>
+    private static bool Settle(CompletionSource tcs, in CompletionSlot delivery)
+    {
+        // Before the wait settles, so a handler woken by it already observes the position.
+        tcs.ArrivalOrder = delivery.ArrivalOrder;
+        return delivery.Kind == CompletionSlot.SlotKind.Result
+            ? tcs.TrySetResult(delivery.Result)
+            : tcs.Fail(delivery.Exception);
     }
 
     private void FailWithSuspension(CompletionSource tcs)
