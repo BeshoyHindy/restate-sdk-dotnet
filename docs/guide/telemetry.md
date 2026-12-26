@@ -96,10 +96,10 @@ from version 1.10 on. To choose other buckets, add a view.
 | Value | Meaning |
 |-------|---------|
 | `success` | The handler completed and its output was journaled |
-| `terminal_error` | The handler threw a `TerminalException` — Restate will not retry |
+| `terminal_error` | The handler threw a `TerminalException`, or somebody cancelled the invocation — Restate will not retry |
 | `error` | The attempt failed with a retryable error |
-| `cancelled` | The connection of the attempt closed, or the time of the Lambda function ran out. An invocation that somebody cancels ends as `terminal_error` |
-| `suspended` | The attempt suspended waiting on pending completions or Signals; the runtime resumes it later |
+| `cancelled` | The token `ctx.Aborted` was cancelled before the attempt ended: the connection closed, or the time of the Lambda function ran out |
+| `suspended` | The attempt suspended waiting on pending completions or Signals; the runtime resumes it later. An attempt whose connection breaks while the handler waits usually counts here too, but can count as `cancelled`, `error` or `terminal_error` |
 
 A suspended attempt is normal, not a failure: a Workflow that sleeps for a day suspends, and the
 counter records one `suspended` attempt now and another attempt when it resumes. Baseline alerting
@@ -129,8 +129,9 @@ with `ActivityKind.Server`. Its parent is the first of these that exists:
 | `restate.replayed` | At completion — `true` when the attempt resumed an existing journal |
 
 The span status is set to `Error` when the attempt ends in a `TerminalException`, a protocol
-error, or an unhandled exception. Suspensions and cancellations leave the status unset — neither
-is a failure of the handler.
+error, or an unhandled exception. Attempts that end as `suspended` or `cancelled` leave the
+status unset — neither is a failure of the handler. An invocation that somebody cancels normally
+ends in a `TerminalException` with code 409, so its span has the status `Error`.
 
 ## Per-operation activities
 
