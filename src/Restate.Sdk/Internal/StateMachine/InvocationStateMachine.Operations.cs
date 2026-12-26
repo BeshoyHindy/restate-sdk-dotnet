@@ -104,6 +104,9 @@ internal sealed partial class InvocationStateMachine
 
     // ------- Retry logic -------
 
+    private const int TriesWithoutPause = 10_000;
+    private static readonly TimeSpan ShortestPause = TimeSpan.FromMilliseconds(1);
+
     /// <summary>
     ///     Retries a closure until it succeeds, fails terminally, or the policy runs out — then
     ///     the last failure becomes a terminal 500 naming the run and the number of attempts.
@@ -131,6 +134,9 @@ internal sealed partial class InvocationStateMachine
                     throw new TerminalException($"Run '{name}' failed after {attempt + 1} attempt(s): {ex.Message}", 500);
 
                 var delay = policy.GetDelay(attempt);
+                // A step that fails at once, without a delay and without an end, would keep a processor busy.
+                if (delay == TimeSpan.Zero && attempt >= TriesWithoutPause)
+                    delay = ShortestPause;
                 Log.SideEffectRetrying(Logger, name, attempt + 1, delay, InvocationId);
                 await Task.Delay(delay, ct).ConfigureAwait(false);
                 attempt++;

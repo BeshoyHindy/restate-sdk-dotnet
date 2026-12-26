@@ -1,6 +1,10 @@
+using Restate.Sdk.Testing;
+using Restate.Sdk.Tests.Wire;
+
+
 namespace Restate.Sdk.Tests;
 
-public class RetryPolicyTests
+public class RetryPolicyTests(WireHost host) : IClassFixture<WireHost>
 {
     [Fact]
     public void Default_HasExpectedValues()
@@ -84,5 +88,27 @@ public class RetryPolicyTests
 
         Assert.Null(original.MaxAttempts);
         Assert.Equal(3, modified.MaxAttempts);
+    }
+
+    /// <summary>After 1,024 tries the factor is infinite, and zero times infinity is not a number.</summary>
+    [Fact]
+    public async Task WithoutADelay_AStepIsTriedUntilThePolicyIsUsedUp()
+    {
+        var policy = new RetryPolicy { InitialDelay = TimeSpan.Zero, MaxAttempts = 1500 };
+        var tries = 0;
+        Func<int> action = () =>
+        {
+            tries++;
+            throw new HttpRequestException("booking down");
+        };
+        var journal = WireHost.Invocation(async ctx => $"{await ctx.Run("book", action, policy)}");
+
+        Assert.Equal("failed 500", await host.AttemptAsync(journal));
+
+        Assert.Equal("Run 'book' failed after 1500 attempt(s): booking down", journal.FailureMessage);
+        var mocked = await Assert.ThrowsAsync<TerminalException>(
+            async () => await new MockContext().Run("book", action, policy));
+        Assert.Equal(journal.FailureMessage, mocked.Message);
+        Assert.Equal(3000, tries);
     }
 }

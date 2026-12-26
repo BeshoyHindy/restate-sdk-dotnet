@@ -72,6 +72,10 @@ public sealed record RetryPolicy
     /// </summary>
     internal TimeSpan GetDelay(int attempt)
     {
+        // The factor is infinite after enough attempts, and zero times infinity is not a number.
+        if (InitialDelay == TimeSpan.Zero)
+            return TimeSpan.Zero;
+
         var delayMs = InitialDelay.TotalMilliseconds * Math.Pow(ExponentiationFactor, attempt);
         delayMs = Math.Min(delayMs, MaxDelay.TotalMilliseconds);
         return TimeSpan.FromMilliseconds(delayMs);
