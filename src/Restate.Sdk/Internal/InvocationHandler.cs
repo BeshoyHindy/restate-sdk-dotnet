@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO.Pipelines;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Restate.Sdk.Endpoint;
@@ -17,6 +18,7 @@ internal sealed class InvocationHandler
 {
     internal static readonly ActivitySource ActivitySource = new(RestateMetrics.MeterName);
     private readonly ILoggerFactory _loggerFactory;
+    private readonly CancellationToken _hostStopping;
     private readonly RestateTelemetryOptions _telemetryOptions;
 
     // Loggers resolved once and cached: the category set is fixed at startup, and MEL's
@@ -33,6 +35,14 @@ internal sealed class InvocationHandler
         _serviceLoggers = ReferenceEquals(_loggerFactory, NullLoggerFactory.Instance)
             ? null
             : new ConcurrentDictionary<string, ILogger>(StringComparer.Ordinal);
+    }
+
+    // An overload, because the compiled Lambda and Testing packages call the constructor above. A container
+    // takes this one when it has a host lifetime.
+    public InvocationHandler(IHostApplicationLifetime lifetime, ILoggerFactory? loggerFactory = null,
+        RestateTelemetryOptions? telemetryOptions = null) : this(loggerFactory, telemetryOptions)
+    {
+        _hostStopping = lifetime.ApplicationStopping;
     }
 
     // The signature that the compiled Restate.Sdk.Lambda 0.5.0 calls. NuGet lets a project combine it
@@ -72,6 +82,9 @@ internal sealed class InvocationHandler
         using var sm = new InvocationStateMachine(reader, writer, jsonOptions, logger, protocolVersion,
             _telemetryOptions.EnableOperationActivities);
         using var incomingCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        // Runs at once when the host is stopping already.
+        using var stopping = _hostStopping.UnsafeRegister(
+            static state => ((InvocationStateMachine)state!).StopWaiting(), sm);
         Task? incomingTask = null;
         Activity? activity = null;
         IDisposable? invocationLogScope = null;
@@ -118,7 +131,7 @@ internal sealed class InvocationHandler
             else if (sm.ToldToSuspend)
             {
                 outcome = InvocationOutcome.Suspended;
-                await SuspendAsync(sm, logger).ConfigureAwait(false);
+                await SuspendAsync(sm, logger, ct).ConfigureAwait(false);
             }
             else
             {
@@ -142,7 +155,7 @@ internal sealed class InvocationHandler
         {
             // A wait that cannot end in this attempt threw, whatever became of its exception since.
             outcome = InvocationOutcome.Suspended;
-            await SuspendAsync(sm, logger).ConfigureAwait(false);
+            await SuspendAsync(sm, logger, ct).ConfigureAwait(false);
         }
         catch (TerminalException ex)
         {
@@ -247,10 +260,14 @@ internal sealed class InvocationHandler
         }
     }
 
-    private static async Task SuspendAsync(InvocationStateMachine sm, ILogger logger)
+    private static async Task SuspendAsync(InvocationStateMachine sm, ILogger logger, CancellationToken ct)
     {
         Log.InvocationSuspending(logger, sm.InvocationId);
-        try { await sm.SuspendAsync(CancellationToken.None).ConfigureAwait(false); }
+        try
+        {
+            await sm.UntilRunsEndAsync(ct).ConfigureAwait(false);
+            await sm.SuspendAsync(CancellationToken.None).ConfigureAwait(false);
+        }
         catch { /* Stream already broken — nothing more we can do */ }
     }
 

@@ -159,9 +159,7 @@ internal sealed partial class InvocationStateMachine
                     {
                         Log.InputStreamClosed(Logger, InvocationId);
                         InputClosed = true;
-                        _completions.Poison();
-                        _signalCompletions.Poison();
-                        _namedSignals.Poison();
+                        PoisonWaits();
                     }
 
                     break;
@@ -189,11 +187,34 @@ internal sealed partial class InvocationStateMachine
             // gone and no completion can ever arrive. Poison pending — and future — waits so
             // parked handlers unwind with SuspensionException and the invocation suspends.
             InputClosed = true;
-            _completions.Poison();
-            _signalCompletions.Poison();
-            _namedSignals.Poison();
+            PoisonWaits();
             throw;
         }
+    }
+
+    /// <summary>
+    ///     Suspends the attempt at its next wait, because the host stops. The input stays open. While a
+    ///     RunAsync executes, the waits go on until it has ended: suspending would drop its result.
+    /// </summary>
+    internal void StopWaiting()
+    {
+        Log.HostStopping(Logger, InvocationId);
+        lock (_gate)
+        {
+            _hostStopping = true;
+            if (_executingRuns > 0)
+                return;
+            _runsEndedLate ??= [];
+        }
+
+        PoisonWaits();
+    }
+
+    private void PoisonWaits()
+    {
+        _completions.Poison();
+        _signalCompletions.Poison();
+        _namedSignals.Poison();
     }
 
     private void HandleIncomingMessage(RawMessage message)

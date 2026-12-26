@@ -42,14 +42,23 @@ public class ScriptedObject
 public sealed class WireHost : IAsyncLifetime
 {
     private const string ContentType = "application/vnd.restate.invocation.v7";
-    private readonly WebApplication _app = RestateHost.CreateBuilder()
+    private readonly WebApplication _app;
+    private readonly HttpClient _http = CreateClient();
+    private readonly ScriptedLambda _lambda = new();
+
+    public WireHost() : this(RestateHost.CreateBuilder()
         .AddService<ScriptedService>()
         .AddVirtualObject<ScriptedObject>()
         .WithPort(0)
-        .Build();
+        .Build())
+    {
+    }
 
-    private readonly HttpClient _http = CreateClient();
-    private readonly ScriptedLambda _lambda = new();
+    /// <summary>Runs an app the test has built, which serves HTTP/2 on a port of its own.</summary>
+    internal WireHost(WebApplication app)
+    {
+        _app = app;
+    }
 
     public async Task InitializeAsync()
     {
@@ -61,6 +70,17 @@ public sealed class WireHost : IAsyncLifetime
         _http.Dispose();
         await _app.StopAsync();
         await _app.DisposeAsync();
+    }
+
+    /// <summary>Tells the host to stop, as SIGTERM does.</summary>
+    internal void BeginStop()
+    {
+        _app.Lifetime.StopApplication();
+    }
+
+    internal Task StopAsync()
+    {
+        return _app.StopAsync();
     }
 
     /// <summary>Registers a handler body and starts the journal of an invocation of it.</summary>
@@ -122,11 +142,12 @@ public sealed class WireHost : IAsyncLifetime
     }
 
     /// <summary>One attempt over HTTP/2 whose request stays open until the test closes it.</summary>
-    internal async Task<OpenAttempt> OpenAsync(ServerJournal journal, HttpClient? client = null)
+    internal async Task<OpenAttempt> OpenAsync(ServerJournal journal, HttpClient? client = null,
+        string? path = null)
     {
         var frames = Channel.CreateUnbounded<byte[]>();
         frames.Writer.TryWrite(journal.BeginAttempt());
-        using var request = new HttpRequestMessage(HttpMethod.Post, UrlOf(PathOf(journal)))
+        using var request = new HttpRequestMessage(HttpMethod.Post, UrlOf(path ?? PathOf(journal)))
         {
             Version = HttpVersion.Version20,
             VersionPolicy = HttpVersionPolicy.RequestVersionExact,
@@ -212,6 +233,9 @@ internal sealed class OpenAttempt(ServerJournal journal, ChannelWriter<byte[]> r
 {
     private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(20);
 
+    /// <summary>The frames read so far.</summary>
+    public List<Frame> Received { get; } = [];
+
     public void Dispose()
     {
         CloseRequest();
@@ -261,6 +285,7 @@ internal sealed class OpenAttempt(ServerJournal journal, ChannelWriter<byte[]> r
             throw new FormatException($"The response ended inside a {parsed.Type} frame.");
 
         var frame = new Frame(parsed.Type, payload);
+        Received.Add(frame);
         if (journal.Record(frame) is { } answer)
             Send(answer);
         return frame;
