@@ -1,9 +1,11 @@
+using System.Text.RegularExpressions;
+
 namespace Restate.Sdk.Generators.Tests;
 
 public class SerializationContextGeneratorTests
 {
     [Fact]
-    public void GeneratesModuleInitializer_ConfiguresJsonSerde()
+    public void ListsHandlerTypes_AndLeavesTheJsonOptionsAlone()
     {
         var source = """
                      using Restate.Sdk;
@@ -28,17 +30,15 @@ public class SerializationContextGeneratorTests
         var generated = GeneratorTestHelper.GetGeneratedSource(driver, "RestateSerializationContext.g.cs");
 
         Assert.NotNull(generated);
-        Assert.Contains("internal static class RestateSerializationConfig", generated);
-        Assert.Contains("[ModuleInitializer]", generated);
-        Assert.Contains("JsonSerde.Configure(options)", generated);
-        Assert.Contains("CamelCase", generated);
+        Assert.DoesNotContain("JsonSerde", generated);
+        Assert.DoesNotContain("[ModuleInitializer]", generated);
         // Types should be listed as comments for AOT documentation
         Assert.Contains("[JsonSerializable(typeof(global::TestApp.OrderRequest))]", generated);
         Assert.Contains("[JsonSerializable(typeof(global::TestApp.OrderResponse))]", generated);
     }
 
     [Fact]
-    public void GeneratesConfig_ForServiceWithPrimitiveTypes()
+    public void ListsPrimitiveHandlerTypes()
     {
         var source = """
                      using Restate.Sdk;
@@ -59,11 +59,11 @@ public class SerializationContextGeneratorTests
         var generated = GeneratorTestHelper.GetGeneratedSource(driver, "RestateSerializationContext.g.cs");
 
         Assert.NotNull(generated);
-        Assert.Contains("ConfigureJsonSerde", generated);
+        Assert.Contains("[JsonSerializable(typeof(int))]", generated);
     }
 
     [Fact]
-    public void GeneratesConfig_ForMultipleServices()
+    public void ListsATypeOfTwoServicesOnce()
     {
         var source = """
                      using Restate.Sdk;
@@ -93,6 +93,6 @@ public class SerializationContextGeneratorTests
         var generated = GeneratorTestHelper.GetGeneratedSource(driver, "RestateSerializationContext.g.cs");
 
         Assert.NotNull(generated);
-        Assert.Contains("RestateSerializationConfig", generated);
+        Assert.Single(Regex.Matches(generated, Regex.Escape("[JsonSerializable(typeof(global::TestApp.MyType))]")));
     }
 }
