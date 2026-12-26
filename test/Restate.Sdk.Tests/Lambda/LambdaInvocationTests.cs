@@ -28,6 +28,13 @@ public class LambdaProbeService
     }
 
     [Handler]
+    public async Task StepThatWaitsForItsToken(Context ctx)
+    {
+        await ctx.Run("finished", () => 1);
+        await ctx.Run("cut off", run => Task.Delay(Timeout.Infinite, run.CancellationToken));
+    }
+
+    [Handler]
     public Task<string> Discover(Context ctx) => Task.FromResult("found");
 }
 
@@ -137,6 +144,16 @@ public class LambdaInvocationTests
         var first = frames.First(frame => frame.Type == MessageType.ProposeRunCompletion);
         var result = Gen.ProposeRunCompletionMessage.Parser.ParseFrom(first.Payload);
         Assert.Equal(OneMegabyte, JsonSerializer.Deserialize<string>(result.Value.Span)!.Length);
+    }
+
+    [Fact]
+    public async Task TimeRunsOut_StepWatchesItsToken_FinishedStepsAreReturned()
+    {
+        var frames = await Invoke("LambdaProbe/StepThatWaitsForItsToken", "", remaining: TimeSpan.FromSeconds(1.5));
+
+        Assert.Equal(
+            [MessageType.RunCommand, MessageType.ProposeRunCompletion, MessageType.Error, MessageType.End],
+            frames.Select(frame => frame.Type));
     }
 
     [Theory]
@@ -277,7 +294,7 @@ public class LambdaInvocationTests
     ///     function has a minute to answer, so one that waits for its deadline fails the test.
     /// </summary>
     private static async Task<List<(MessageType Type, byte[] Payload)>> Invoke<TInput>(
-        string target, TInput input, string prefix = "")
+        string target, TInput input, string prefix = "", TimeSpan? remaining = null)
     {
         var start = new Gen.StartMessage { Id = ByteString.CopyFromUtf8("inv-1"), DebugId = "inv-1", KnownEntries = 1 };
         var command = new Gen.InputCommandMessage
@@ -299,7 +316,7 @@ public class LambdaInvocationTests
                     Body = Convert.ToBase64String(body.ToArray()),
                     IsBase64Encoded = true
                 },
-                new FakeLambdaContext())
+                new FakeLambdaContext { RemainingTime = remaining ?? TimeSpan.FromMinutes(1) })
             .WaitAsync(TimeSpan.FromSeconds(10));
 
         Assert.Equal(200, response.StatusCode);
@@ -354,7 +371,7 @@ public class LambdaInvocationTests
         public string LogGroupName => "test-group";
         public string LogStreamName => "test-stream";
         public int MemoryLimitInMB => 128;
-        public TimeSpan RemainingTime => TimeSpan.FromMinutes(1);
+        public TimeSpan RemainingTime { get; init; } = TimeSpan.FromMinutes(1);
     }
 
     private sealed class FakeLambdaLogger : ILambdaLogger

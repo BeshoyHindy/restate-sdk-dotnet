@@ -64,6 +64,14 @@ Register the ARN if you can. A URL works only if the function gets events in pay
 
 If the format is wrong, the function answers 404, or 401 if you set identity keys.
 
+## Time limit
+
+AWS stops a function when its timeout is over. The steps that the attempt has finished are then lost, and the next attempt runs them again. If the timeout is too short for them, the handler never ends.
+
+So set a timeout that is longer than all steps between two waits together. A wait, such as `ctx.Sleep` or a call to another handler, ends the attempt and stores the steps before it.
+
+Also pass the token of the run to the code in each step, [as in this example](durable-building-blocks.md#run-a-step). The SDK cancels it half a second before the timeout. If the step then stops, the finished steps are stored, and the next attempt goes on from there. The step that was cut off runs again from its start.
+
 ## Size limit
 
 AWS allows 6 MB for the answer of a function, and the SDK sends it as base64. So the results of all steps in one attempt, together with the result of the handler, can have about 4.5 MB. If they have more, the attempt fails and Restate retries it again and again.
