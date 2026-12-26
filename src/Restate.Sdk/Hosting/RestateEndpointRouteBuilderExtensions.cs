@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Connections.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Http.Timeouts;
+using Microsoft.AspNetCore.OutputCaching;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Server.Kestrel.Core.Features;
 using Microsoft.Extensions.DependencyInjection;
@@ -89,8 +90,14 @@ public static class RestateEndpointRouteBuilderExtensions
         var cachedManifestBytes = JsonSerializer.SerializeToUtf8Bytes(
             EndpointManifest.FromRegistry(registry), DiscoveryJsonContext.Default.EndpointManifest);
 
+        // An output cache of the app would answer before the identity check, and ignore the headers that
+        // choose the answer. Without an output cache, nothing reads this.
+        var neverCached = new OutputCacheAttribute { NoStore = true };
+
         endpoints.MapGet("/discover", async context =>
         {
+            KeepOutOfOutputCache(context);
+
             // Identity verification runs before anything else touches the request.
             if (identityVerifier is not null && !VerifyRequestIdentity(identityVerifier, logger, context, "/discover"))
             {
@@ -110,10 +117,12 @@ public static class RestateEndpointRouteBuilderExtensions
             context.Response.Headers.Append("x-restate-server", ServerVersion);
             context.Response.ContentLength = cachedManifestBytes.Length;
             await context.Response.Body.WriteAsync(cachedManifestBytes, context.RequestAborted);
-        });
+        }).WithMetadata(neverCached);
 
         endpoints.MapPost("/invoke/{service}/{handlerName}", async context =>
         {
+            KeepOutOfOutputCache(context);
+
             var serviceName = context.Request.RouteValues["service"]?.ToString();
             var handlerName = context.Request.RouteValues["handlerName"]?.ToString();
 
@@ -202,9 +211,19 @@ public static class RestateEndpointRouteBuilderExtensions
             // Kestrel reset the stream, and refuse new ones on a connection with too many resets.
             await context.Response.CompleteAsync();
             await ReadRequestToEndAsync(context);
-        });
+        }).WithMetadata(neverCached);
 
         return endpoints;
+    }
+
+    /// <summary>
+    ///     Keeps the answer out of an output cache that runs before the routing, and so does not see the
+    ///     metadata of the endpoint.
+    /// </summary>
+    private static void KeepOutOfOutputCache(HttpContext context)
+    {
+        if (context.Features.Get<IOutputCacheFeature>() is { } cache)
+            cache.Context.AllowCacheStorage = false;
     }
 
     /// <summary>
