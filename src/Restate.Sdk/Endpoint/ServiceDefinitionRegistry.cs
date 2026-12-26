@@ -40,9 +40,17 @@ public static class ServiceDefinitionRegistry
                 return def;
         }
 
-        throw new InvalidOperationException(
-            $"No generated service definition for '{typeof(TService).Name}'. Ensure the Restate source generator is enabled."
-        );
+        throw NoGeneratedCode(typeof(TService));
+    }
+
+    internal static InvalidOperationException NoGeneratedCode(Type serviceType)
+    {
+        return new InvalidOperationException(
+            $"There is no generated code for the service '{serviceType.FullName}'. It has to be a C# class, not a record, " +
+            "with [Service], [VirtualObject] or [Workflow]. The class has to be public, not abstract and not inside " +
+            "another type. It needs a public method of its own with [Handler] or [SharedHandler]. Its project needs its " +
+            "own reference to the package Restate.Sdk. The build reports more with a warning that starts with RESTATE, " +
+            "or with CS8785.");
     }
 
     internal static ServiceDefinition? TryGet(Type implementationType)

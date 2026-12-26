@@ -198,4 +198,27 @@ public class ServiceRegistryTests
         Assert.True(registry.TryGetHandler("CounterObject", "Get", out var getHandler));
         Assert.True(getHandler!.IsShared);
     }
+
+    [Fact]
+    public void ServiceWithoutGeneratedCode_IsRefusedWithTheReasons()
+    {
+        var expected =
+            $"There is no generated code for the service '{typeof(RecordService).FullName}'. It has to be a C# class, not " +
+            "a record, with [Service], [VirtualObject] or [Workflow]. The class has to be public, not abstract and not " +
+            "inside another type. It needs a public method of its own with [Handler] or [SharedHandler]. Its project " +
+            "needs its own reference to the package Restate.Sdk. The build reports more with a warning that starts with " +
+            "RESTATE, or with CS8785.";
+
+        Assert.Equal(expected, Assert.Throws<InvalidOperationException>(
+            () => ServiceRegistry.FromTypes([typeof(RecordService)])).Message);
+        Assert.Equal(expected, Assert.Throws<InvalidOperationException>(
+            ServiceDefinitionRegistry.Get<RecordService>).Message);
+    }
+}
+
+[Service]
+public record RecordService
+{
+    [Handler]
+    public Task Work(Context ctx) => Task.CompletedTask;
 }
