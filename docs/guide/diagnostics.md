@@ -1,6 +1,6 @@
 # Diagnostics
 
-The source generator in `Restate.Sdk` checks your services when you build. Each heading is the code of one message. The names in the examples are the ones to change.
+The source generator in `Restate.Sdk` checks your services when you build. Each heading is the code of one message. The names in the examples are the ones to change. An error stops the build. A warning does not, unless your project has `TreatWarningsAsErrors`.
 
 ## RESTATE001
 

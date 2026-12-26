@@ -52,7 +52,7 @@ A native program starts fast and needs no .NET runtime. It also has no reflectio
 
    This needs the [native build tools](https://learn.microsoft.com/dotnet/core/deploying/native-aot/#prerequisites) and builds for the computer you are on. For another processor add `-r`, such as `-r linux-arm64`. For another operating system, [build on that system](https://learn.microsoft.com/dotnet/core/deploying/native-aot/cross-compile).
 
-`AddRestateGenerated` registers every public service in the project. `BuildAot` ignores services that you add with `AddService`.
+`AddRestateGenerated` registers every public service in the project. For services in another project, see [Services in a library](#services-in-a-library). `BuildAot` ignores services that you add with `AddService`.
 
 For AWS Lambda, see [Native AOT on Lambda](lambda.md#native-aot).
 
@@ -72,4 +72,42 @@ You can leave out the types that the SDK lists itself:
 
 The build does not report a missing type. The attempt that uses it fails, and Restate retries it. The log names the type: `JsonTypeInfo metadata for type 'GreetReply' was not provided`.
 
+For a type with `[JsonDerivedType]`, list the base type: `[JsonSerializable(typeof(Animal))]`. The JSON of a derived type then says which one it is. Also list a derived type that no attribute names.
+
 Do not set `DefaultIgnoreCondition` to `JsonIgnoreCondition.WhenWritingNull` on your `JsonSerializerContext`. A property that is null would then be left out of the JSON, and get its initial value when it is read.
+
+## Services in a library
+
+Each project has its own `AddRestateGenerated`, and other projects cannot see it. So give the library a public method that calls it.
+
+```csharp
+using System.Text.Json.Serialization;
+using Microsoft.Extensions.DependencyInjection;
+using Restate.Sdk;
+using Restate.Sdk.Generated;
+
+namespace Warehouse;
+
+public static class WarehouseServices
+{
+    public static IServiceCollection AddWarehouse(this IServiceCollection services, JsonSerializerContext json) =>
+        services.AddRestateGenerated(json);
+}
+
+[Service]
+public class PackingService
+{
+    [Handler]
+    public Task<string> Pack(Context ctx, PackRequest request) => Task.FromResult($"{request.Item} packed");
+}
+
+public record PackRequest(string Item);
+```
+
+In the program, call it in `BuildAot`: `services => services.AddWarehouse(AppJsonContext.Default)`. If the program has services of its own, also call `services.AddRestateGenerated(AppJsonContext.Default)`.
+
+**Use one `JsonSerializerContext` for the whole program**, and list the types of the library in it too. The context of the last call replaces the others. A type that is only in another one is then missing, and Restate retries each invocation that needs it.
+
+## Trimming
+
+`Build()` does not support `PublishTrimmed`. It finds your classes with reflection, and trimming removes what only reflection uses. Publishing gives warning IL2026, and then every invocation fails and is retried. Publish a native program with `BuildAot`, or do not trim.
