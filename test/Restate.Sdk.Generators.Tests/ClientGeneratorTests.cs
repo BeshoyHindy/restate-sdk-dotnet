@@ -1145,4 +1145,59 @@ public class ClientGeneratorTests
 
         Assert.Equal("CS8625", Assert.Single(output.GetDiagnostics(), d => d.Severity >= DiagnosticSeverity.Warning).Id);
     }
+
+    /// <summary>An exception in the generator is only a warning, and no service of the project gets any code.</summary>
+    [Fact]
+    public void NamesThatMakeTheSameOrAnInvalidFileName_StillGenerateEveryService()
+    {
+        var source = """
+                     using Restate.Sdk;
+                     using System.Threading.Tasks;
+
+                     namespace My.@event.Services
+                     {
+                         [Service]
+                         public class Escaped
+                         {
+                             [Handler]
+                             public Task<string> Greet(Context ctx) => ctx.ServiceClient<Shop.IGreeterClient>().GreetAsync().AsTask();
+                         }
+                     }
+
+                     namespace Shop
+                     {
+                         [Service]
+                         public class Greeter
+                         {
+                             [Handler]
+                             public Task<string> Greet(Context ctx) => Task.FromResult("a");
+                         }
+
+                         [Service]
+                         public class greeter
+                         {
+                             [Handler]
+                             public Task<string> Greet(Context ctx) => Task.FromResult("a");
+                         }
+
+                         [Service]
+                         public class GREETER
+                         {
+                             [Handler]
+                             public Task<string> Greet(Context ctx) => Task.FromResult("a");
+                         }
+                     }
+                     """;
+
+        var (driver, output, diagnostics) = GeneratorTestHelper.RunGenerator(source);
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.ToString()));
+        var definitions = GeneratorTestHelper.GetGeneratedSource(driver, "ServiceDefinitions.g.cs");
+        Assert.NotNull(definitions);
+        foreach (var service in new[] { "My.@event.Services.Escaped", "Shop.Greeter", "Shop.greeter", "Shop.GREETER" })
+            Assert.Contains($"Register<global::{service}>", definitions, StringComparison.Ordinal);
+        Assert.NotNull(GeneratorTestHelper.GetGeneratedSource(driver, "My.event.Services.EscapedClient.g.cs"));
+        Assert.NotNull(GeneratorTestHelper.GetGeneratedSource(driver, "Shop.GreeterClient.g.cs"));
+    }
 }
