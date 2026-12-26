@@ -109,6 +109,14 @@ public class RestateJsonTests
     [InlineData(typeof(int?), "null")]
     [InlineData(typeof(Guid), "\"1efc47f3-ca02-424a-a6c5-a1f61e4b879c\"")]
     [InlineData(typeof(string[]), """["a","b"]""")]
+    [InlineData(typeof(sbyte?), "-5")]
+    [InlineData(typeof(ushort?), "65535")]
+    [InlineData(typeof(uint?), "4294967295")]
+    [InlineData(typeof(ulong), "18446744073709551615")]
+    [InlineData(typeof(ulong?), "null")]
+    [InlineData(typeof(char?), "\"c\"")]
+    [InlineData(typeof(Uri), "\"https://example.com/a?b=c\"")]
+    [InlineData(typeof(Version), "\"1.2.3\"")]
     public void SimpleTypes_NeedNoMetadataInTheUsersContext(Type type, string json)
     {
         var options = RestateJson.Build(TupleJsonContext.Default.Options);

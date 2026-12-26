@@ -64,10 +64,11 @@ List every type that becomes JSON: the input and output of each handler, the req
 
 You can leave out the types that the SDK lists itself:
 
-- `string`, `bool`, `Guid`, `byte`, `short`, `int`, `long`, `float`, `double` and `decimal`
+- `string`, `char`, `bool` and `Guid`
+- `byte`, `sbyte`, `short`, `ushort`, `int`, `uint`, `long`, `ulong`, `float`, `double` and `decimal`
 - `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly` and `TimeSpan`
 - the nullable forms of these, such as `int?`
-- `string[]`, `byte[]` and `JsonElement`
+- `string[]`, `byte[]`, `JsonElement`, `Uri` and `Version`
 
 The build does not report a missing type. The attempt that uses it fails, and Restate retries it. The log names the type: `JsonTypeInfo metadata for type 'GreetReply' was not provided`.
 
