@@ -91,6 +91,10 @@ jobs:
         with:
           global-json-file: global.json
 
+      # Tests use types that the source generator writes, and `dotnet format` does not build it.
+      - name: Build the source generator
+        run: dotnet build src/Restate.Sdk.Generators
+
       - name: Check formatting
         run: dotnet format --verify-no-changes --verbosity diagnostic
 

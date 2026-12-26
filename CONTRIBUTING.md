@@ -30,9 +30,10 @@ dotnet test --filter "FullyQualifiedName~ProtocolIntegrationTests"
 
 ## Code Formatting
 
-The CI pipeline enforces consistent formatting. Check locally:
+The CI pipeline enforces consistent formatting. Check locally. The first command builds the source generator, whose types the tests use:
 
 ```bash
+dotnet build src/Restate.Sdk.Generators
 dotnet format --verify-no-changes
 ```
 
