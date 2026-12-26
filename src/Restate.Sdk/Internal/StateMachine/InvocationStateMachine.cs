@@ -85,6 +85,12 @@ internal sealed partial class InvocationStateMachine : IDisposable
     private readonly Queue<(MessageType Type, byte[] Payload)> _heldFrames = new();
     private bool _pipeFlushes;
 
+    // Under the gate as well: whether something waits for a flush, and how many waits of the handler for
+    // Restate go on. The headers of the response are the first to be flushed.
+    private bool _unflushed = true;
+    private int _waits;
+    private CancellationToken _requestAborted;
+
     // Under the gate as well: the RunAsync closures that execute, and what waits for them when the host
     // stops. The list exists once the waits have ended, and gets the completion id of each run that ends
     // later: the handler may never see its result.
@@ -304,9 +310,47 @@ internal sealed partial class InvocationStateMachine : IDisposable
     {
         lock (_gate)
         {
-            if (!_shut)
-                WriteFrame(type, message);
+            if (_shut)
+                return;
+            WriteFrame(type, message);
+            if (_waits == 0)
+                return;
         }
+
+        // The handler may write nothing else that is flushed before its wait ends.
+        FlushInBackground();
+    }
+
+    /// <summary>
+    ///     Marks the start of a wait of the handler for Restate. What the handler wrote is flushed, because
+    ///     the result may depend on it. A command written during the wait is flushed at once.
+    /// </summary>
+    internal void BeginWait()
+    {
+        lock (_gate)
+        {
+            _waits++;
+            if (!_unflushed)
+                return;
+        }
+
+        FlushInBackground();
+    }
+
+    internal void EndWait()
+    {
+        lock (_gate)
+        {
+            _waits--;
+        }
+    }
+
+    private void FlushInBackground()
+    {
+        // A lost connection fails the flush, and it ends the wait as well.
+        var flush = FlushAsync(_requestAborted);
+        if (!flush.IsCompletedSuccessfully)
+            flush.AsTask().Observed();
     }
 
     /// <summary>
@@ -339,6 +383,7 @@ internal sealed partial class InvocationStateMachine : IDisposable
 
     private void WriteFrame(MessageType type, IMessage? message)
     {
+        _unflushed = true;
         var size = message?.CalculateSize() ?? 0;
         Log.WritingCommand(Logger, InvocationId, type, size);
 
@@ -368,13 +413,14 @@ internal sealed partial class InvocationStateMachine : IDisposable
             ValueTask<FlushResult> flush;
             lock (_gate)
             {
-                if (_shut && !lastFrame)
+                if (!_unflushed || (_shut && !lastFrame))
                     return;
                 while (_heldFrames.TryDequeue(out var frame))
                     _writer.WriteMessage(frame.Type, frame.Payload);
                 Log.Flushing(Logger, InvocationId);
                 flush = _writer.FlushAsync(ct);
                 _pipeFlushes = !flush.IsCompleted;
+                _unflushed = false;
             }
 
             await flush.ConfigureAwait(false);

@@ -26,6 +26,7 @@ internal sealed partial class InvocationStateMachine
         if (State != InvocationState.WaitingStart)
             throw new InvalidOperationException($"Cannot start in state {State}");
 
+        _requestAborted = ct;
         Log.ReadingMessage(Logger, "(pre-start)");
         var startMsg = await _reader.ReadMessageAsync(ct).ConfigureAwait(false)
                        ?? throw new ProtocolException("Stream ended before StartMessage");

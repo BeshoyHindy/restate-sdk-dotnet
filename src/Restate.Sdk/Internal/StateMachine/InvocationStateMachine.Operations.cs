@@ -677,9 +677,9 @@ internal sealed partial class InvocationStateMachine
 
         if (State == InvocationState.Replaying)
             return HandlerWait.Of(ReplayResultAsync<TResponse>(JournalEntryType.Call,
-                InvocationTarget(service, handler, key, options.Scope, options.LimitKey)));
+                InvocationTarget(service, handler, key, options.Scope, options.LimitKey)), this);
 
-        return HandlerWait.Of(CallCoreAsync<TResponse>(service, key, handler, SerializeObject(request), options, ct));
+        return HandlerWait.Of(CallCoreAsync<TResponse>(service, key, handler, SerializeObject(request), options, ct), this);
     }
 
     /// <summary>Calls a handler, serializing the request with its static type.</summary>
@@ -693,9 +693,9 @@ internal sealed partial class InvocationStateMachine
 
         if (State == InvocationState.Replaying)
             return HandlerWait.Of(ReplayResultAsync<TResponse>(JournalEntryType.Call,
-                InvocationTarget(service, handler, key, options.Scope, options.LimitKey)));
+                InvocationTarget(service, handler, key, options.Scope, options.LimitKey)), this);
 
-        return HandlerWait.Of(CallCoreAsync<TResponse>(service, key, handler, Serialize(request), options, ct));
+        return HandlerWait.Of(CallCoreAsync<TResponse>(service, key, handler, Serialize(request), options, ct), this);
     }
 
     /// <summary>Starts an opt-in child activity for an outgoing call, tagged with the RPC target.</summary>
@@ -722,9 +722,9 @@ internal sealed partial class InvocationStateMachine
         DelayEnd.ValidateHandlerDelay(options.Delay);
 
         if (State == InvocationState.Replaying)
-            return HandlerWait.Of(ReplaySendAsync(InvocationTarget(service, handler, key, options.Scope, options.LimitKey)));
+            return HandlerWait.Of(ReplaySendAsync(InvocationTarget(service, handler, key, options.Scope, options.LimitKey)), this);
 
-        return HandlerWait.Of(SendCoreAsync(service, key, handler, SerializeObject(request), options, ct));
+        return HandlerWait.Of(SendCoreAsync(service, key, handler, SerializeObject(request), options, ct), this);
     }
 
     /// <summary>Sends a one-way invocation, serializing the request with its static type.</summary>
@@ -738,9 +738,9 @@ internal sealed partial class InvocationStateMachine
         DelayEnd.ValidateHandlerDelay(options.Delay);
 
         if (State == InvocationState.Replaying)
-            return HandlerWait.Of(ReplaySendAsync(InvocationTarget(service, handler, key, options.Scope, options.LimitKey)));
+            return HandlerWait.Of(ReplaySendAsync(InvocationTarget(service, handler, key, options.Scope, options.LimitKey)), this);
 
-        return HandlerWait.Of(SendCoreAsync(service, key, handler, Serialize(request), options, ct));
+        return HandlerWait.Of(SendCoreAsync(service, key, handler, Serialize(request), options, ct), this);
     }
 
     // ------- Non-blocking Call (CallFuture) -------
@@ -821,7 +821,7 @@ internal sealed partial class InvocationStateMachine
 
     public ValueTask<TResponse> AttachInvocationAsync<TResponse>(string invocationId, CancellationToken ct)
     {
-        return HandlerWait.Of(AttachInvocationCoreAsync<TResponse>(invocationId, ct));
+        return HandlerWait.Of(AttachInvocationCoreAsync<TResponse>(invocationId, ct), this);
     }
 
     private async ValueTask<TResponse> AttachInvocationCoreAsync<TResponse>(string invocationId, CancellationToken ct)
@@ -851,7 +851,7 @@ internal sealed partial class InvocationStateMachine
 
     public ValueTask<TResponse?> GetInvocationOutputAsync<TResponse>(string invocationId, CancellationToken ct)
     {
-        return HandlerWait.Of(GetInvocationOutputCoreAsync<TResponse>(invocationId, ct));
+        return HandlerWait.Of(GetInvocationOutputCoreAsync<TResponse>(invocationId, ct), this);
     }
 
     private async ValueTask<TResponse?> GetInvocationOutputCoreAsync<TResponse>(string invocationId, CancellationToken ct)
@@ -894,7 +894,7 @@ internal sealed partial class InvocationStateMachine
 
     public ValueTask<T?> GetStateAsync<T>(string key, string? entryName, CancellationToken ct)
     {
-        return HandlerWait.Of(GetStateCoreAsync<T>(key, entryName, ct));
+        return HandlerWait.Of(GetStateCoreAsync<T>(key, entryName, ct), this);
     }
 
     private async ValueTask<T?> GetStateCoreAsync<T>(string key, string? entryName, CancellationToken ct)
@@ -954,9 +954,7 @@ internal sealed partial class InvocationStateMachine
         return completion.Value.IsEmpty ? default : Deserialize<T>(completion.Value);
     }
 
-    // State mutation commands write to the pipe buffer without flushing.
-    // The next async operation (Call, Run, Sleep, etc.) will flush the buffer.
-    // This is safe because state commands are small and Kestrel's pipe buffer is large.
+    // State mutation commands are written without a flush. The next wait or operation flushes them.
     public void SetState<T>(string key, T value, string? entryName = null)
     {
         EnsureActive();
@@ -1015,7 +1013,7 @@ internal sealed partial class InvocationStateMachine
 
     public ValueTask<string[]> GetStateKeysAsync(string? entryName, CancellationToken ct)
     {
-        return HandlerWait.Of(GetStateKeysCoreAsync(entryName, ct));
+        return HandlerWait.Of(GetStateKeysCoreAsync(entryName, ct), this);
     }
 
     private async ValueTask<string[]> GetStateKeysCoreAsync(string? entryName, CancellationToken ct)
@@ -1084,7 +1082,7 @@ internal sealed partial class InvocationStateMachine
 
     public ValueTask SleepAsync(TimeSpan duration, CancellationToken ct)
     {
-        return HandlerWait.OfVoid(SleepCoreAsync(duration, ct));
+        return HandlerWait.OfVoid(SleepCoreAsync(duration, ct), this);
     }
 
     private async ValueTask<bool> SleepCoreAsync(TimeSpan duration, CancellationToken ct)
@@ -1218,7 +1216,7 @@ internal sealed partial class InvocationStateMachine
 
     public ValueTask<T> GetPromiseAsync<T>(string name, CancellationToken ct)
     {
-        return HandlerWait.Of(GetPromiseCoreAsync<T>(name, ct));
+        return HandlerWait.Of(GetPromiseCoreAsync<T>(name, ct), this);
     }
 
     private async ValueTask<T> GetPromiseCoreAsync<T>(string name, CancellationToken ct)
@@ -1247,7 +1245,7 @@ internal sealed partial class InvocationStateMachine
 
     public ValueTask<T?> PeekPromiseAsync<T>(string name, CancellationToken ct)
     {
-        return HandlerWait.Of(PeekPromiseCoreAsync<T>(name, ct));
+        return HandlerWait.Of(PeekPromiseCoreAsync<T>(name, ct), this);
     }
 
     private async ValueTask<T?> PeekPromiseCoreAsync<T>(string name, CancellationToken ct)

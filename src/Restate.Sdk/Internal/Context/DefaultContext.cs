@@ -86,15 +86,15 @@ internal sealed class DefaultContext : Restate.Sdk.Context
         var (completion, execution) = _stateMachine.RunFutureAsync(name, action, Aborted);
         return execution is null
             ? new DurableFuture<T>(completion, _stateMachine.JsonOptions)
-            : new RunFuture<T>(completion, execution);
+            : new RunFuture<T>(completion, execution, _stateMachine);
     }
 
     public override IDurableFuture Timer(TimeSpan duration)
     {
         var task = _stateMachine.SleepFutureAsync(duration, Aborted);
         if (task.IsCompletedSuccessfully)
-            return new VoidDurableFuture(task.Result);
-        return new LazyTimerFuture(task);
+            return new VoidDurableFuture(task.Result, _stateMachine);
+        return new LazyTimerFuture(task, _stateMachine);
     }
 
     public override IDurableFuture<TResponse> CallFuture<TResponse>(string service, string handler,
@@ -128,8 +128,10 @@ internal sealed class DefaultContext : Restate.Sdk.Context
             _stateMachine.CallFutureAsync(service, key, handler, request, options, Aborted);
         var invocationId = new InvocationIdSlot(_stateMachine, invocationIdIndex);
         if (task.IsCompletedSuccessfully)
-            return new DurableFuture<TResponse>(task.Result, _stateMachine.JsonOptions, invocationId);
-        return new LazyNotificationFuture<TResponse>(task, _stateMachine.JsonOptions, invocationId);
+            return new DurableFuture<TResponse>(task.Result, _stateMachine.JsonOptions, invocationId,
+                invocation: _stateMachine);
+        return new LazyNotificationFuture<TResponse>(task, _stateMachine.JsonOptions, invocationId,
+            invocation: _stateMachine);
     }
 
     public override ValueTask<TResponse> Call<TResponse>(string service, string handler, object? request = null)
@@ -280,10 +282,10 @@ internal sealed class DefaultContext : Restate.Sdk.Context
         // malformed document — exactly what a blocking await of an awakeable has always done.
         var payloadSerde = serde ?? new JsonSerde<T>(_stateMachine.JsonOptions);
         if (flushTask.IsCompletedSuccessfully)
-            return new DurableFuture<T>(tcs, _stateMachine.JsonOptions, serde: payloadSerde);
+            return new DurableFuture<T>(tcs, _stateMachine.JsonOptions, serde: payloadSerde, invocation: _stateMachine);
 
         return new LazyNotificationFuture<T>(AwaitFlush(flushTask, tcs), _stateMachine.JsonOptions,
-            serde: payloadSerde, wait: tcs);
+            serde: payloadSerde, wait: tcs, invocation: _stateMachine);
     }
 
     public override IDurableFuture<T> Signal<T>(string name)
@@ -306,9 +308,10 @@ internal sealed class DefaultContext : Restate.Sdk.Context
     {
         var flushTask = _stateMachine.FlushAsync(Aborted);
         if (flushTask.IsCompletedSuccessfully)
-            return new DurableFuture<T>(tcs, _stateMachine.JsonOptions);
+            return new DurableFuture<T>(tcs, _stateMachine.JsonOptions, invocation: _stateMachine);
 
-        return new LazyNotificationFuture<T>(AwaitFlush(flushTask, tcs), _stateMachine.JsonOptions, wait: tcs);
+        return new LazyNotificationFuture<T>(AwaitFlush(flushTask, tcs), _stateMachine.JsonOptions, wait: tcs,
+            invocation: _stateMachine);
     }
 
     private static async ValueTask<TaskCompletionSource<CompletionResult>> AwaitFlush(

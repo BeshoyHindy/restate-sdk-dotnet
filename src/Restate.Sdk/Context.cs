@@ -671,7 +671,10 @@ public abstract class Context : IContext
                 return next;
             }
 
+            var invocation = Array.Find(completions, static completion => completion.Invocation is not null)?.Invocation;
+            invocation?.BeginWait();
             await WhenAnySettles(completions, taken).ConfigureAwait(false);
+            invocation?.EndWait();
         }
     }
 
