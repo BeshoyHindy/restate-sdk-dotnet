@@ -3,6 +3,7 @@ using System.Runtime.ExceptionServices;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Restate.Sdk.Internal;
+using Restate.Sdk.Internal.Journal;
 using Restate.Sdk.Internal.StateMachine;
 
 namespace Restate.Sdk;
@@ -307,6 +308,10 @@ public abstract class Context : IContext
     ///     deserialized from the journal on every later attempt, so <typeparamref name="T" /> must
     ///     round-trip through the configured serializer and callers must not rely on reference
     ///     identity.
+    ///     <para>
+    ///         The invocation is not suspended while the action runs, whatever the handler waits for: the
+    ///         action ends first and its result is stored. An attempt that is stopped does not wait for it.
+    ///     </para>
     /// </remarks>
     public abstract IDurableFuture<T> RunAsync<T>(string name, Func<Task<T>> action);
 
@@ -372,30 +377,15 @@ public abstract class Context : IContext
             var completions = CompletionsOf(inputs);
             var taken = new bool[inputs.Length];
             var results = new T[inputs.Length];
-            SuspensionException? suspension = null;
 
             for (var remaining = inputs.Length; remaining > 0; remaining--)
             {
-                var next = await TakeNextSettled(inputs, completions, taken).ConfigureAwait(false);
+                var next = await TakeNextSettled(inputs, completions, taken, success: false).ConfigureAwait(false);
                 if (completions[next].Failure is { } delivered)
-                {
-                    // A poisoned input is the invocation suspending, not a failed operation, and
-                    // it must not mask a failure another input was delivered: hold it and keep
-                    // taking the inputs that settled, then suspend if none of them failed.
-                    if (FindSuspension(delivered) is { } poisoned)
-                    {
-                        suspension ??= poisoned;
-                        continue;
-                    }
-
                     ExceptionDispatchInfo.Capture(delivered).Throw();
-                }
 
                 results[next] = await inputs[next].GetResult().ConfigureAwait(false);
             }
-
-            if (suspension is not null)
-                throw suspension;
 
             return results;
         }
@@ -478,7 +468,7 @@ public abstract class Context : IContext
 
             for (var remaining = inputs.Length; remaining > 0; remaining--)
             {
-                var next = await TakeNextSettled(inputs, completions, taken).ConfigureAwait(false);
+                var next = await TakeNextSettled(inputs, completions, taken, failure: false).ConfigureAwait(false);
                 if (completions[next].Failure is { } delivered)
                 {
                     errors[next] = delivered;
@@ -494,12 +484,6 @@ public abstract class Context : IContext
                     errors[next] = ex;
                 }
             }
-
-            // Every input has settled without a success. Suspension is not a failure (see
-            // FindSuspension) and must win over the aggregate.
-            foreach (var error in errors)
-                if (FindSuspension(error) is { } suspension)
-                    throw suspension;
 
             if (Array.Find(errors, IsCancellation) is { } cancellation)
                 ExceptionDispatchInfo.Capture(cancellation).Throw();
@@ -541,11 +525,10 @@ public abstract class Context : IContext
 
             for (var remaining = inputs.Length; remaining > 0; remaining--)
             {
-                var next = await TakeNextSettled(inputs, completions, taken).ConfigureAwait(false);
+                var next = await TakeNextSettled(inputs, completions, taken, success: false, failure: false)
+                    .ConfigureAwait(false);
                 if (completions[next].Failure is { } delivered)
                 {
-                    if (FindSuspension(delivered) is { } suspension)
-                        throw suspension;
                     if (IsCancellation(delivered))
                         cancellation = delivered;
                     results[next] = SettledResult<T>.Failure(delivered);
@@ -598,7 +581,7 @@ public abstract class Context : IContext
 
         for (var remaining = futures.Length; remaining > 0; remaining--)
         {
-            var next = await TakeNextSettled(futures, completions, taken).ConfigureAwait(false);
+            var next = await HandlerWait.Of(TakeNextSettled(futures, completions, taken)).ConfigureAwait(false);
             var error = completions[next].Failure;
             if (error is null)
                 try
@@ -609,12 +592,6 @@ public abstract class Context : IContext
                 {
                     error = ex;
                 }
-
-            if (FindSuspension(error) is { } suspension)
-            {
-                suspension.Tell();
-                throw suspension;
-            }
 
             if (IsCancellation(error))
                 cancellation = error;
@@ -650,10 +627,16 @@ public abstract class Context : IContext
     ///     combinator takes them in the order the runtime delivered their results — the order the
     ///     journal recorded — rather than in the order the thread pool finishes deserializing
     ///     them in, and the same journal replays to the same branch. Throws when that input is a
-    ///     run that failed without a result, because only another attempt can give it one.
+    ///     run that failed without a result, because only another attempt can give it one, and when it is
+    ///     poisoned because the invocation is suspending.
     /// </summary>
+    /// <param name="futures">The inputs of the combinator.</param>
+    /// <param name="completions">The delivery of each input.</param>
+    /// <param name="taken">The inputs taken so far.</param>
+    /// <param name="success">Whether the handler can go on once one more run succeeds.</param>
+    /// <param name="failure">Whether the handler can go on once one more run fails.</param>
     private static async ValueTask<int> TakeNextSettled<TFuture>(TFuture[] futures,
-        RawCompletion[] completions, bool[] taken)
+        RawCompletion[] completions, bool[] taken, bool success = true, bool failure = true)
         where TFuture : class, IDurableFuture
     {
         while (true)
@@ -661,13 +644,22 @@ public abstract class Context : IContext
             var next = EarliestSettled(futures, completions, taken);
             if (next >= 0)
             {
-                var failure = completions[next].Failure;
-                if (failure is RunWithoutResultException { InnerException: { } cause })
+                var delivered = completions[next].Failure;
+                if (FindSuspension(delivered) is { } suspension)
+                {
+                    for (var i = 0; i < futures.Length; i++)
+                        if (!taken[i] && RunOf(futures[i]) is { } run)
+                            suspension.WaitFor(run, success, failure);
+                    throw suspension;
+                }
+
+                if (delivered is RunWithoutResultException { InnerException: { } cause })
                     ExceptionDispatchInfo.Capture(cause).Throw();
-                if (failure is not (null or TerminalException) && futures[next] is IMockRunFuture)
-                    ExceptionDispatchInfo.Capture(failure).Throw();
+                if (delivered is not (null or TerminalException) && futures[next] is IMockRunFuture)
+                    ExceptionDispatchInfo.Capture(delivered).Throw();
 
                 taken[next] = true;
+                RunOf(futures[next])?.Use();
                 return next;
             }
 
@@ -693,6 +685,11 @@ public abstract class Context : IContext
     ///         that woke it and then sees the input stream close; that result must win over the
     ///         inputs still pending, or the attempt suspends again on them.
     ///     </para>
+    ///     <para>
+    ///         A run that this attempt executed and that ended after the waits were poisoned comes last,
+    ///         though. The runtime can hold an earlier result for a poisoned input that this attempt never
+    ///         sees, and every replay would take that one. The next attempt reads the order from the journal.
+    ///     </para>
     /// </summary>
     private static int EarliestSettled<TFuture>(TFuture[] futures, RawCompletion[] completions, bool[] taken)
         where TFuture : class, IDurableFuture
@@ -702,16 +699,21 @@ public abstract class Context : IContext
         var earliest = -1;
         var earliestArrival = 0L;
         var poisoned = -1;
+        var poisonedAt = 0L;
 
         for (var i = 0; i < futures.Length; i++)
         {
             if (taken[i] || !completions[i].IsSettled)
                 continue;
 
-            if (FindSuspension(completions[i].Failure) is not null)
+            if (FindSuspension(completions[i].Failure) is { } suspension)
             {
                 if (poisoned < 0)
+                {
                     poisoned = i;
+                    poisonedAt = suspension.ArrivalOrder;
+                }
+
                 continue;
             }
 
@@ -732,7 +734,13 @@ public abstract class Context : IContext
         if (first < 0)
             return poisoned;
 
-        return firstArrival > 0 ? earliest : first;
+        var next = firstArrival > 0 ? earliest : first;
+        return poisoned >= 0 && RunOf(futures[next]) is { } run && run.ArrivalOrder > poisonedAt ? poisoned : next;
+    }
+
+    private static RunCompletion? RunOf(IDurableFuture future)
+    {
+        return (future as IArrivalOrderedFuture)?.Run;
     }
 
     /// <summary>

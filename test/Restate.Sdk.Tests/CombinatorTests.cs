@@ -758,7 +758,7 @@ public class CombinatorTests
     public async Task RunFuture_InTwoCombinators_ResolvesInBoth()
     {
         var ctx = new BareContext();
-        var completion = new CompletionSource();
+        var completion = new RunCompletion(1);
         var produced = new Payload(7);
         var future = new RunFuture<Payload>(completion, Task.FromResult(produced));
 

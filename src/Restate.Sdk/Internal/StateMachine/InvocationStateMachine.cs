@@ -43,7 +43,7 @@ internal sealed partial class InvocationStateMachine : IDisposable
     private readonly CompletionManager<string> _namedSignals;
     private readonly InvocationJournal _journal = new();
     private readonly ProtocolReader _reader;
-    private readonly SuspensionNotice _suspension = new();
+    private readonly SuspensionNotice _suspension;
 
     // Signal indices 0-16 are reserved for protocol built-in signals (SIGNAL_UNKNOWN = 0,
     // CANCEL = 1, the rest held back for future built-ins); user signals (awakeables) start
@@ -91,14 +91,17 @@ internal sealed partial class InvocationStateMachine : IDisposable
     private int _waits;
     private CancellationToken _requestAborted;
 
-    // Under the gate as well: the RunAsync closures that execute, and what waits for them when the host
-    // stops. The list exists once the waits have ended, and gets the completion id of each run that ends
-    // later: the handler may never see its result.
+    // Whether the code that asks runs inside the closure of a RunAsync.
+    private static readonly AsyncLocal<bool> InsideRun = new();
+
+    // Under the gate as well: the RunAsync closures that execute, the suspension that waits for them, and
+    // the position among the results at which the waits were given up, or 0.
     private int _executingRuns;
     private bool _hostStopping;
+    private bool _runsGivenUp;
+    private bool _suspending;
     private TaskCompletionSource? _lastRunEnded;
-    private List<int>? _runsEndedLate;
-    private Exception? _lateRunFailure;
+    private long _waitsGivenUpAt;
 
     // Tracks ArrayPool rentals from CopyToPooled for batch return on Dispose.
     private List<byte[]>? _rentedBuffers;
@@ -114,6 +117,7 @@ internal sealed partial class InvocationStateMachine : IDisposable
         _reader = reader;
         _writer = writer;
 
+        _suspension = new SuspensionNotice(UntilRunsEndAsync);
         _completions = new CompletionManager<int>(_arrivals, _suspension);
         _signalCompletions = new CompletionManager<int>(_arrivals, _suspension, firstDeliveryWins: true);
         _namedSignals = new CompletionManager<string>(_arrivals, _suspension);

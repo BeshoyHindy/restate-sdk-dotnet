@@ -193,6 +193,7 @@ internal sealed partial class InvocationStateMachine
             // gone and no completion can ever arrive. Poison pending — and future — waits so
             // parked handlers unwind with SuspensionException and the invocation suspends.
             InputClosed = true;
+            GiveUpRuns();
             PoisonWaits();
             throw;
         }
@@ -210,17 +211,25 @@ internal sealed partial class InvocationStateMachine
             _hostStopping = true;
             if (_executingRuns > 0)
                 return;
-            _runsEndedLate ??= [];
         }
 
         PoisonWaits();
     }
 
+    /// <summary>
+    ///     Fails every wait for Restate with a suspension. Under the gate, so that a run whose result gets
+    ///     a later position sees all of them given up.
+    /// </summary>
     private void PoisonWaits()
     {
-        _completions.Poison();
-        _signalCompletions.Poison();
-        _namedSignals.Poison();
+        lock (_gate)
+        {
+            if (_waitsGivenUpAt == 0)
+                _waitsGivenUpAt = _arrivals.Next();
+            _completions.Poison(_waitsGivenUpAt);
+            _signalCompletions.Poison(_waitsGivenUpAt);
+            _namedSignals.Poison(_waitsGivenUpAt);
+        }
     }
 
     private void HandleIncomingMessage(RawMessage message)

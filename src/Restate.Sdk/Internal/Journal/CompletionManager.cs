@@ -23,7 +23,7 @@ internal sealed class ArrivalClock
 /// <summary>
 ///     A durable wait, plus the position at which the runtime delivered its result.
 /// </summary>
-internal sealed class CompletionSource : TaskCompletionSource<CompletionResult>
+internal class CompletionSource : TaskCompletionSource<CompletionResult>
 {
     private long _arrivalOrder;
 
@@ -54,6 +54,54 @@ internal sealed class CompletionSource : TaskCompletionSource<CompletionResult>
         _ = Task.Exception;
         return true;
     }
+}
+
+/// <summary>
+///     The result of a <c>RunAsync</c> that executes in this attempt, and what the handler does with it. A
+///     suspension names the run when the next attempt can go on from its result, so that Restate starts
+///     that attempt at once.
+/// </summary>
+/// <param name="id">The completion id of the run.</param>
+internal sealed class RunCompletion(int id) : CompletionSource
+{
+    private volatile bool _decidesByFailing;
+    private volatile bool _decidesBySucceeding;
+    private volatile bool _isUsed;
+    private volatile bool _isWaitedFor;
+
+    public int Id => id;
+
+    /// <summary>Whether the run ended while the handler was about to suspend. Set under the gate.</summary>
+    public bool EndedLate { get; set; }
+
+    /// <summary>Records that the handler awaits the run or that a combinator took it.</summary>
+    public void Use()
+    {
+        _isUsed = true;
+    }
+
+    /// <summary>Records which outcome of the run ends the wait of a combinator that suspends.</summary>
+    public void WaitFor(bool success, bool failure)
+    {
+        _isWaitedFor = true;
+        _decidesBySucceeding |= success;
+        _decidesByFailing |= failure;
+    }
+
+    /// <summary>Whether the run has a result that the next attempt can go on from.</summary>
+    public bool Wakes => Task.IsCompletedSuccessfully
+        ? _decidesBySucceeding || IsUsedLate
+        : Task.Exception?.InnerException is TerminalException && (_decidesByFailing || IsUsedLate);
+
+    /// <summary>Why the run failed without a result that the handler needs, or null.</summary>
+    public Exception? MissingResult =>
+        (_isWaitedFor || IsUsedLate)
+        && Task.Exception?.InnerException is RunWithoutResultException { InnerException: not SuspensionException and var cause }
+            ? cause
+            : null;
+
+    // A handler that got the result before its other waits gave up went on from it in this attempt.
+    private bool IsUsedLate => _isUsed && EndedLate;
 }
 
 /// <summary>
@@ -125,6 +173,9 @@ internal sealed class CompletionManager<TKey> where TKey : notnull
     // arrive, so every pending wait — and every wait registered afterwards — is
     // unresolvable and fails with SuspensionException.
     private volatile bool _poisoned;
+
+    // The position among the delivered results at which that happened; written before the flag.
+    private long _poisonedAt;
 
     // Set once when the runtime delivers the built-in CANCEL signal. Every pending wait —
     // and every wait registered afterwards — fails with this terminal exception so the
@@ -313,8 +364,10 @@ internal sealed class CompletionManager<TKey> where TKey : notnull
     ///     with <see cref="SuspensionException" />. Idempotent. Slots holding early results
     ///     or failures are untouched — those completions were already delivered.
     /// </summary>
-    public void Poison()
+    /// <param name="arrivalOrder">The position among the delivered results, the same on every call.</param>
+    public void Poison(long arrivalOrder = 0)
     {
+        _poisonedAt = arrivalOrder;
         _poisoned = true;
 
         foreach (var pair in _slots)
@@ -412,7 +465,7 @@ internal sealed class CompletionManager<TKey> where TKey : notnull
 
     private void FailWithSuspension(CompletionSource tcs)
     {
-        tcs.Fail(new SuspensionException(_suspension));
+        tcs.Fail(new SuspensionException(_suspension, _poisonedAt));
     }
 
     private static bool IsSuspensionFault(Task task)

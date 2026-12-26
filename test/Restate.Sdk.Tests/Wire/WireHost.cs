@@ -159,8 +159,11 @@ public sealed class WireHost : IAsyncLifetime
         return new OpenAttempt(journal, frames.Writer, await response.Content.ReadAsStreamAsync());
     }
 
-    /// <summary>One attempt through the Lambda handler, which always gets the whole request at once.</summary>
-    internal async Task<string> LambdaAttemptAsync(ServerJournal journal)
+    /// <summary>
+    ///     One attempt through the Lambda handler, which always gets the whole request at once. The
+    ///     function has a minute unless the test says otherwise.
+    /// </summary>
+    internal async Task<string> LambdaAttemptAsync(ServerJournal journal, TimeSpan? timeout = null)
     {
         var response = await _lambda.FunctionHandler(new APIGatewayProxyRequest
         {
@@ -168,7 +171,7 @@ public sealed class WireHost : IAsyncLifetime
             Headers = new Dictionary<string, string>(journal.RequestHeaders) { ["content-type"] = ContentType },
             Body = Convert.ToBase64String(journal.BeginAttempt()),
             IsBase64Encoded = true
-        }, new LambdaContext());
+        }, new LambdaContext { RemainingTime = timeout ?? TimeSpan.FromMinutes(1) });
         Assert.Equal(200, response.StatusCode);
         foreach (var frame in Frame.ParseAll(Convert.FromBase64String(response.Body)))
             journal.Record(frame);
@@ -206,7 +209,7 @@ public sealed class WireHost : IAsyncLifetime
         public string LogGroupName => "group";
         public string LogStreamName => "stream";
         public int MemoryLimitInMB => 128;
-        public TimeSpan RemainingTime => TimeSpan.FromMinutes(1);
+        public TimeSpan RemainingTime { get; init; }
     }
 
     private sealed class FrameContent(ChannelReader<byte[]> frames) : HttpContent

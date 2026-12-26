@@ -6,8 +6,9 @@ namespace Restate.Sdk.Internal;
 /// <summary>
 ///     Hands an operation to the handler such that a <see cref="SuspensionException" /> is recorded
 ///     when the handler receives it. The operation itself can fail earlier, or without anybody
-///     awaiting it, and then the attempt goes on. When the handler has to wait, the invocation is told, so
-///     that it sends what the handler wrote before.
+///     awaiting it, and then the attempt goes on. The handler receives it once no <c>RunAsync</c>
+///     executes any more. When the handler has to wait, the invocation is told, so that it sends what the
+///     handler wrote before.
 /// </summary>
 internal static class HandlerWait
 {
@@ -20,7 +21,7 @@ internal static class HandlerWait
     {
         return operation.IsCompletedSuccessfully
             ? new ValueTask<T>(operation)
-            : new ValueTask<T>(new HandlerWait<T>(operation.Observed(), invocation), 0);
+            : new ValueTask<T>(new HandlerWait<T>(HoldSuspension(operation).Observed(), invocation), 0);
     }
 
     /// <summary>Hands out the result of a typed future as an object.</summary>
@@ -38,7 +39,20 @@ internal static class HandlerWait
     {
         return operation.IsCompletedSuccessfully
             ? ValueTask.CompletedTask
-            : new ValueTask(new HandlerWait<bool>(operation.AsTask().Observed(), invocation), 0);
+            : new ValueTask(new HandlerWait<bool>(HoldSuspension(operation.AsTask()).Observed(), invocation), 0);
+    }
+
+    private static async Task<T> HoldSuspension<T>(Task<T> operation)
+    {
+        try
+        {
+            return await operation.ConfigureAwait(false);
+        }
+        catch (SuspensionException suspension)
+        {
+            await suspension.UntilRunsEndAsync().ConfigureAwait(false);
+            throw;
+        }
     }
 }
 
