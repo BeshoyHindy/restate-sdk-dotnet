@@ -846,6 +846,74 @@ public class ClientGeneratorTests
             diagnostic.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("-00:05:00", "en-US")]
+    [InlineData("0:00:01,5", "en-US")]
+    [InlineData("0:00:01,5", "de-DE")]
+    public void Diagnostic_Duration_IsReportedInEveryLanguage(string duration, string culture)
+    {
+        var (driver, _) = RunWithDurations(duration, culture);
+
+        var messages = GeneratorTestHelper.GetGeneratorDiagnostics(driver)
+            .Select(d => $"{d.Id} {d.GetMessage(CultureInfo.InvariantCulture)}")
+            .ToArray();
+
+        Assert.Equal(DurationProperties.Length, messages.Length);
+        foreach (var property in DurationProperties)
+            Assert.Single(messages, m => m.StartsWith("RESTATE009", StringComparison.Ordinal) &&
+                                         m.Contains($"'{duration}' for property '{property}'", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("00:05:00", 300_000)]
+    [InlineData("0:00:01.5", 1_500)]
+    [InlineData("7.00:00:00", 604_800_000)]
+    [InlineData("7", 604_800_000)]
+    [InlineData("24:00:00", 2_073_600_000)] // TimeSpan reads this as 24 days.
+    [InlineData("0", 0)]
+    public void Duration_IsGeneratedAsMilliseconds(string duration, long milliseconds)
+    {
+        var (driver, output) = RunWithDurations(duration, "de-DE");
+
+        Assert.Empty(GeneratorTestHelper.GetGeneratorDiagnostics(driver));
+        GeneratorTestHelper.AssertGeneratedCodeCompiles(output);
+        var generated = GeneratorTestHelper.GetGeneratedSource(driver, "ServiceDefinitions.g.cs");
+        Assert.NotNull(generated);
+        foreach (var property in DurationProperties)
+            Assert.Contains($" {property}Ms = {milliseconds}L,", generated);
+    }
+
+    private static readonly string[] DurationProperties =
+        ["InactivityTimeout", "AbortTimeout", "IdempotencyRetention", "JournalRetention", "WorkflowRetention"];
+
+    private static (GeneratorDriver Driver, Compilation Output) RunWithDurations(string duration, string culture)
+    {
+        var original = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
+            var (driver, output, _) = GeneratorTestHelper.RunGenerator($$"""
+                using Restate.Sdk;
+                using System.Threading.Tasks;
+
+                namespace TestApp;
+
+                [Workflow(WorkflowRetention = "{{duration}}")]
+                public class SignupWorkflow
+                {
+                    [Handler(InactivityTimeout = "{{duration}}", AbortTimeout = "{{duration}}",
+                        IdempotencyRetention = "{{duration}}", JournalRetention = "{{duration}}")]
+                    public Task Run(WorkflowContext ctx) => Task.CompletedTask;
+                }
+                """);
+            return (driver, output);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = original;
+        }
+    }
+
     [Fact]
     public void Diagnostic_ValidTimeSpanFormat_NoDiagnostics()
     {

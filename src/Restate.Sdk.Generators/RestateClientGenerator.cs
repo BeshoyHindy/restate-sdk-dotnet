@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -139,16 +140,16 @@ public sealed class RestateClientGenerator : IIncrementalGenerator
                 var outputType = UnwrapReturnType(method.ReturnType);
                 var returnType = method.ReturnType.ToDisplayString(FullyQualifiedFormat);
 
-                var inactivityTimeout = GetAttributeStringArg(attr, "InactivityTimeout");
-                var abortTimeout = GetAttributeStringArg(attr, "AbortTimeout");
-                var idempotencyRetention = GetAttributeStringArg(attr, "IdempotencyRetention");
-                var journalRetention = GetAttributeStringArg(attr, "JournalRetention");
+                var inactivityTimeoutMs = ParseDuration(GetAttributeStringArg(attr, "InactivityTimeout"));
+                var abortTimeoutMs = ParseDuration(GetAttributeStringArg(attr, "AbortTimeout"));
+                var idempotencyRetentionMs = ParseDuration(GetAttributeStringArg(attr, "IdempotencyRetention"));
+                var journalRetentionMs = ParseDuration(GetAttributeStringArg(attr, "JournalRetention"));
                 var ingressPrivate = GetAttributeBoolArg(attr, "IngressPrivate");
 
                 handlers.Add(new HandlerInfo(
                     handlerName, method.Name, isShared, inputType, outputType,
                     returnType, contextParamType, hasCt,
-                    inactivityTimeout, abortTimeout, idempotencyRetention, journalRetention, ingressPrivate));
+                    inactivityTimeoutMs, abortTimeoutMs, idempotencyRetentionMs, journalRetentionMs, ingressPrivate));
             }
         }
 
@@ -159,7 +160,7 @@ public sealed class RestateClientGenerator : IIncrementalGenerator
             ? ""
             : symbol.ContainingNamespace.ToDisplayString();
 
-        return new ServiceInfo(ns, symbol.Name, serviceName, kind, handlers.ToImmutable(), workflowRetention);
+        return new ServiceInfo(ns, symbol.Name, serviceName, kind, handlers.ToImmutable(), ParseDuration(workflowRetention));
     }
 
     private static ImmutableArray<Diagnostic> ExtractDiagnostics(GeneratorSyntaxContext context)
@@ -278,7 +279,7 @@ public sealed class RestateClientGenerator : IIncrementalGenerator
                     method.Locations.FirstOrDefault() ?? classDecl.GetLocation(),
                     method.Name, firstInputName ?? "unknown"));
 
-            // RESTATE009: Invalid TimeSpan format
+            // RESTATE009: Invalid or negative TimeSpan
             foreach (var attr2 in method.GetAttributes())
             {
                 var attrFullName = attr2.AttributeClass?.ToDisplayString();
@@ -289,7 +290,7 @@ public sealed class RestateClientGenerator : IIncrementalGenerator
                 foreach (var prop in timeSpanProps)
                 {
                     var value = GetAttributeStringArg(attr2, prop);
-                    if (value is not null && !System.TimeSpan.TryParse(value, out _))
+                    if (value is not null && ParseDuration(value) is null)
                         diagnostics.Add(Diagnostic.Create(
                             Diagnostics.InvalidTimeSpanFormat,
                             method.Locations.FirstOrDefault() ?? classDecl.GetLocation(),
@@ -300,8 +301,8 @@ public sealed class RestateClientGenerator : IIncrementalGenerator
             }
         }
 
-        // RESTATE009: Invalid TimeSpan format
-        if (workflowRetention is not null && !System.TimeSpan.TryParse(workflowRetention, out _))
+        // RESTATE009: Invalid or negative TimeSpan
+        if (workflowRetention is not null && ParseDuration(workflowRetention) is null)
             diagnostics.Add(Diagnostic.Create(
                 Diagnostics.InvalidTimeSpanFormat,
                 classDecl.Identifier.GetLocation(),
@@ -331,6 +332,15 @@ public sealed class RestateClientGenerator : IIncrementalGenerator
             if (namedArg.Key == key && namedArg.Value.Value is string s)
                 return s;
         return null;
+    }
+
+    /// <summary>The milliseconds of a duration, or null when it is missing, negative or not a TimeSpan.</summary>
+    private static long? ParseDuration(string? value)
+    {
+        // Invariant, so that the result does not depend on the language of the machine.
+        return TimeSpan.TryParse(value, CultureInfo.InvariantCulture, out var duration) && duration >= TimeSpan.Zero
+            ? (long)duration.TotalMilliseconds
+            : null;
     }
 
     private static bool GetAttributeBoolArg(AttributeData attr, string key)

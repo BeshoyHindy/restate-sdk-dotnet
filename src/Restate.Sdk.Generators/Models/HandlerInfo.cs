@@ -11,10 +11,10 @@ internal sealed class HandlerInfo : IEquatable<HandlerInfo>
         string returnTypeFullName,
         string contextParameterType,
         bool hasCancellationToken,
-        string? inactivityTimeout = null,
-        string? abortTimeout = null,
-        string? idempotencyRetention = null,
-        string? journalRetention = null,
+        long? inactivityTimeoutMs = null,
+        long? abortTimeoutMs = null,
+        long? idempotencyRetentionMs = null,
+        long? journalRetentionMs = null,
         bool ingressPrivate = false)
     {
         Name = name;
@@ -25,10 +25,10 @@ internal sealed class HandlerInfo : IEquatable<HandlerInfo>
         ReturnTypeFullName = returnTypeFullName;
         ContextParameterType = contextParameterType;
         HasCancellationToken = hasCancellationToken;
-        InactivityTimeout = inactivityTimeout;
-        AbortTimeout = abortTimeout;
-        IdempotencyRetention = idempotencyRetention;
-        JournalRetention = journalRetention;
+        InactivityTimeoutMs = inactivityTimeoutMs;
+        AbortTimeoutMs = abortTimeoutMs;
+        IdempotencyRetentionMs = idempotencyRetentionMs;
+        JournalRetentionMs = journalRetentionMs;
         IngressPrivate = ingressPrivate;
     }
 
@@ -40,10 +40,10 @@ internal sealed class HandlerInfo : IEquatable<HandlerInfo>
     public string ReturnTypeFullName { get; }
     public string ContextParameterType { get; }
     public bool HasCancellationToken { get; }
-    public string? InactivityTimeout { get; }
-    public string? AbortTimeout { get; }
-    public string? IdempotencyRetention { get; }
-    public string? JournalRetention { get; }
+    public long? InactivityTimeoutMs { get; }
+    public long? AbortTimeoutMs { get; }
+    public long? IdempotencyRetentionMs { get; }
+    public long? JournalRetentionMs { get; }
     public bool IngressPrivate { get; }
 
     public bool Equals(HandlerInfo? other)
@@ -57,10 +57,10 @@ internal sealed class HandlerInfo : IEquatable<HandlerInfo>
                && ReturnTypeFullName == other.ReturnTypeFullName
                && ContextParameterType == other.ContextParameterType
                && HasCancellationToken == other.HasCancellationToken
-               && InactivityTimeout == other.InactivityTimeout
-               && AbortTimeout == other.AbortTimeout
-               && IdempotencyRetention == other.IdempotencyRetention
-               && JournalRetention == other.JournalRetention
+               && InactivityTimeoutMs == other.InactivityTimeoutMs
+               && AbortTimeoutMs == other.AbortTimeoutMs
+               && IdempotencyRetentionMs == other.IdempotencyRetentionMs
+               && JournalRetentionMs == other.JournalRetentionMs
                && IngressPrivate == other.IngressPrivate;
     }
 
@@ -83,10 +83,10 @@ internal sealed class HandlerInfo : IEquatable<HandlerInfo>
             hash = hash * 31 + (ReturnTypeFullName?.GetHashCode() ?? 0);
             hash = hash * 31 + (ContextParameterType?.GetHashCode() ?? 0);
             hash = hash * 31 + HasCancellationToken.GetHashCode();
-            hash = hash * 31 + (InactivityTimeout?.GetHashCode() ?? 0);
-            hash = hash * 31 + (AbortTimeout?.GetHashCode() ?? 0);
-            hash = hash * 31 + (IdempotencyRetention?.GetHashCode() ?? 0);
-            hash = hash * 31 + (JournalRetention?.GetHashCode() ?? 0);
+            hash = hash * 31 + (InactivityTimeoutMs?.GetHashCode() ?? 0);
+            hash = hash * 31 + (AbortTimeoutMs?.GetHashCode() ?? 0);
+            hash = hash * 31 + (IdempotencyRetentionMs?.GetHashCode() ?? 0);
+            hash = hash * 31 + (JournalRetentionMs?.GetHashCode() ?? 0);
             hash = hash * 31 + IngressPrivate.GetHashCode();
             return hash;
         }
@@ -100,10 +100,10 @@ internal sealed class HandlerInfo : IEquatable<HandlerInfo>
         hash.Add(ReturnTypeFullName);
         hash.Add(ContextParameterType);
         hash.Add(HasCancellationToken);
-        hash.Add(InactivityTimeout);
-        hash.Add(AbortTimeout);
-        hash.Add(IdempotencyRetention);
-        hash.Add(JournalRetention);
+        hash.Add(InactivityTimeoutMs);
+        hash.Add(AbortTimeoutMs);
+        hash.Add(IdempotencyRetentionMs);
+        hash.Add(JournalRetentionMs);
         hash.Add(IngressPrivate);
         return hash.ToHashCode();
 #endif

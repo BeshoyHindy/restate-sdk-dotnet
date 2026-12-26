@@ -64,22 +64,22 @@ internal static class ServiceDefinitionEmitter
                 sb.AppendLine($"                        HasInput = {hasInput},");
                 sb.AppendLine($"                        HasOutput = {hasOutput},");
                 sb.AppendLine($"                        InputDeserializer = {deserializerExpr},");
-                if (handler.InactivityTimeout is not null)
-                    sb.AppendLine($"                        InactivityTimeoutMs = (long)global::System.TimeSpan.Parse(\"{handler.InactivityTimeout}\").TotalMilliseconds,");
-                if (handler.AbortTimeout is not null)
-                    sb.AppendLine($"                        AbortTimeoutMs = (long)global::System.TimeSpan.Parse(\"{handler.AbortTimeout}\").TotalMilliseconds,");
-                if (handler.IdempotencyRetention is not null)
-                    sb.AppendLine($"                        IdempotencyRetentionMs = (long)global::System.TimeSpan.Parse(\"{handler.IdempotencyRetention}\").TotalMilliseconds,");
-                if (handler.JournalRetention is not null)
-                    sb.AppendLine($"                        JournalRetentionMs = (long)global::System.TimeSpan.Parse(\"{handler.JournalRetention}\").TotalMilliseconds,");
+                if (handler.InactivityTimeoutMs is not null)
+                    sb.AppendLine($"                        InactivityTimeoutMs = {handler.InactivityTimeoutMs}L,");
+                if (handler.AbortTimeoutMs is not null)
+                    sb.AppendLine($"                        AbortTimeoutMs = {handler.AbortTimeoutMs}L,");
+                if (handler.IdempotencyRetentionMs is not null)
+                    sb.AppendLine($"                        IdempotencyRetentionMs = {handler.IdempotencyRetentionMs}L,");
+                if (handler.JournalRetentionMs is not null)
+                    sb.AppendLine($"                        JournalRetentionMs = {handler.JournalRetentionMs}L,");
                 if (handler.IngressPrivate)
                     sb.AppendLine("                        IngressPrivate = true,");
                 sb.AppendLine("                    },");
             }
 
             sb.AppendLine("                },");
-            if (service.WorkflowRetention is not null)
-                sb.AppendLine($"                WorkflowRetentionMs = (long)global::System.TimeSpan.Parse(\"{service.WorkflowRetention}\").TotalMilliseconds,");
+            if (service.WorkflowRetentionMs is not null)
+                sb.AppendLine($"                WorkflowRetentionMs = {service.WorkflowRetentionMs}L,");
             sb.AppendLine("            });");
         }
 

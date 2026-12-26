@@ -107,9 +107,9 @@ A service class is not `public`, or it is `abstract`. The generator skips it, so
 
 Severity: Error
 
-An attribute holds a duration that is not a `TimeSpan` in text form.
+An attribute holds a duration that is negative, or is not a `TimeSpan` in text form.
 
-Wrong: `[Handler(InactivityTimeout = "5 minutes")]`. Write hours, minutes and seconds, with days and a point in front if you need them: `"7.00:00:00"`.
+Wrong: `[Handler(InactivityTimeout = "5 minutes")]`. Write hours, minutes and seconds, with days and a point in front if you need them: `"7.00:00:00"`. Write parts of a second with a point: `"00:00:01.5"`.
 
 ```csharp
 using Restate.Sdk;
