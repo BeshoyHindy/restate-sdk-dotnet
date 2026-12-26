@@ -552,9 +552,7 @@ internal sealed partial class InvocationStateMachine
     private void WriteSendCommandMessage(string service, string handler, string? key, ReadOnlyMemory<byte> requestBytes,
         in SendOptions options, uint notificationIdx)
     {
-        var invokeTime = options.Delay is { } delay && delay > TimeSpan.Zero
-            ? (ulong)DateTimeOffset.UtcNow.Add(delay).ToUnixTimeMilliseconds()
-            : 0UL;
+        var invokeTime = options.Delay is { } delay && delay > TimeSpan.Zero ? DelayEnd.Of(delay) : 0UL;
         var msg = ProtobufCodec.CreateSendCommand(
             service, handler, key, requestBytes.Span, invokeTime, options.IdempotencyKey, notificationIdx,
             options.Scope, options.LimitKey);
@@ -721,6 +719,7 @@ internal sealed partial class InvocationStateMachine
         FlowControl.Validate(options.Scope, options.LimitKey, nameof(options));
         FlowControl.ValidateVersion(options.Scope, options.LimitKey, NegotiatedVersion, nameof(options));
         MisplacedArgument.ValidateHandlerRequest(request, "Send", key);
+        DelayEnd.ValidateHandlerDelay(options.Delay);
 
         if (State == InvocationState.Replaying)
             return HandlerWait.Of(ReplaySendAsync(InvocationTarget(service, handler, key, options.Scope, options.LimitKey)));
@@ -736,6 +735,7 @@ internal sealed partial class InvocationStateMachine
         FlowControl.Validate(options.Scope, options.LimitKey, nameof(options));
         FlowControl.ValidateVersion(options.Scope, options.LimitKey, NegotiatedVersion, nameof(options));
         MisplacedArgument.ValidateHandlerRequest(request, "Send", key);
+        DelayEnd.ValidateHandlerDelay(options.Delay);
 
         if (State == InvocationState.Replaying)
             return HandlerWait.Of(ReplaySendAsync(InvocationTarget(service, handler, key, options.Scope, options.LimitKey)));
@@ -788,6 +788,7 @@ internal sealed partial class InvocationStateMachine
     {
         // Outside the async part, so the caller gets the exception and not a future it may never await.
         EnsureActive();
+        DelayEnd.ValidateHandlerDelay(duration);
         return SleepFutureCoreAsync(duration, ct);
     }
 
@@ -802,7 +803,7 @@ internal sealed partial class InvocationStateMachine
             return RegisterReplayCompletion(in replay);
         }
 
-        var wakeUpTime = (ulong)DateTimeOffset.UtcNow.Add(duration).ToUnixTimeMilliseconds();
+        var wakeUpTime = DelayEnd.Of(duration);
         var completionId = NextCompletionId();
 
         // Register journal entry and TCS before flush to prevent race with incoming notifications.
@@ -1089,6 +1090,7 @@ internal sealed partial class InvocationStateMachine
     private async ValueTask<bool> SleepCoreAsync(TimeSpan duration, CancellationToken ct)
     {
         EnsureActive();
+        DelayEnd.ValidateHandlerDelay(duration);
 
         if (State == InvocationState.Replaying)
         {
@@ -1102,7 +1104,7 @@ internal sealed partial class InvocationStateMachine
         using var activity = StartOperationActivity("restate.sleep");
         activity?.SetTag("restate.sleep.duration_ms", duration.TotalMilliseconds);
 
-        var wakeUpTime = (ulong)DateTimeOffset.UtcNow.Add(duration).ToUnixTimeMilliseconds();
+        var wakeUpTime = DelayEnd.Of(duration);
         var completionId = NextCompletionId();
 
         // Register journal entry and TCS before flush to prevent race with incoming notifications.

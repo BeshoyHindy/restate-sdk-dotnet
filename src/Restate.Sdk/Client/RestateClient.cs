@@ -887,9 +887,12 @@ public sealed class RestateClient : IDisposable
     private HttpRequestMessage CreateInvocationRequest(string path, TimeSpan? delay, string? idempotencyKey,
         string? limitKey)
     {
-        var url = delay.HasValue
-            ? $"{path}?delay={delay.Value.TotalMilliseconds.ToString("F0", CultureInfo.InvariantCulture)}ms"
-            : path;
+        var url = path;
+        if (delay is { } wait)
+        {
+            DelayEnd.ValidateClientDelay(wait);
+            url = $"{path}?delay={wait.TotalMilliseconds.ToString("F0", CultureInfo.InvariantCulture)}ms";
+        }
 
         var httpRequest = CreateRequest(HttpMethod.Post, IngressUri(url));
         if (idempotencyKey is not null)
@@ -1108,6 +1111,9 @@ public readonly record struct ServiceHandle
     /// <exception cref="ArgumentException">
     ///     <paramref name="handler" /> is empty, or <paramref name="request" /> is options or a token.
     /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    ///     The delay is negative, or ends after the year 9999.
+    /// </exception>
     [RequiresUnreferencedCode(ReflectionJsonMessage)]
     [RequiresDynamicCode(ReflectionJsonMessage)]
     public Task<string> Send(string handler, object? request = null, TimeSpan? delay = null,
@@ -1124,6 +1130,9 @@ public readonly record struct ServiceHandle
     /// <exception cref="ArgumentException">
     ///     <paramref name="handler" /> is empty, <paramref name="request" /> is options or a token, or
     ///     <paramref name="options" /> carries a limit key without a scope.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    ///     The delay is negative, or ends after the year 9999.
     /// </exception>
     [RequiresUnreferencedCode(ReflectionJsonMessage)]
     [RequiresDynamicCode(ReflectionJsonMessage)]
@@ -1144,6 +1153,9 @@ public readonly record struct ServiceHandle
     ///     <paramref name="handler" /> or <paramref name="requestTypeInfo" /> is null.
     /// </exception>
     /// <exception cref="ArgumentException"><paramref name="handler" /> is empty.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    ///     The delay is negative, or ends after the year 9999.
+    /// </exception>
     public Task<string> Send<TRequest>(string handler, TRequest? request, JsonTypeInfo<TRequest> requestTypeInfo,
         TimeSpan? delay = null, string? idempotencyKey = null, CancellationToken ct = default)
     {
@@ -1162,6 +1174,9 @@ public readonly record struct ServiceHandle
     /// <exception cref="ArgumentException">
     ///     <paramref name="handler" /> is empty, or <paramref name="options" /> carries a limit key
     ///     without a scope.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    ///     The delay is negative, or ends after the year 9999.
     /// </exception>
     public Task<string> Send<TRequest>(string handler, TRequest? request, JsonTypeInfo<TRequest> requestTypeInfo,
         SendOptions options, CancellationToken ct = default)
