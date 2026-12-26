@@ -57,6 +57,39 @@ public class RequestIdentityVerifierTests
         Assert.Throws<ArgumentException>(() => RequestIdentityVerifier.FromKeys([key]));
     }
 
+    // The points whose order divides 8, in every form that 32 bytes can have. For such a public key some
+    // signatures are valid that nobody made with a private key. The first one is what a key of only zeros is.
+    [Theory]
+    [InlineData("0000000000000000000000000000000000000000000000000000000000000000")]
+    [InlineData("0100000000000000000000000000000000000000000000000000000000000000")]
+    [InlineData("26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05")]
+    [InlineData("c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a")]
+    [InlineData("ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f")]
+    [InlineData("edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f")]
+    [InlineData("eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f")]
+    public void FromKeys_KeyThatAnybodyCanSignFor_Throws(string publicKey)
+    {
+        byte[] bytes = Convert.FromHexString(publicKey);
+        foreach (byte sign in new byte[] { 0, 0x80 })
+        {
+            bytes[31] |= sign;
+            string key = "publickeyv1_" + IdentityTestHelpers.Base58Encode(bytes);
+
+            var exception = Assert.Throws<ArgumentException>(() => RequestIdentityVerifier.FromKeys([key]));
+
+            Assert.Contains("anybody can sign", exception.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void FromKeys_RealKeys_AreAccepted()
+    {
+        for (int i = 0; i < 200; i++)
+        {
+            RequestIdentityVerifier.FromKeys([IdentityTestHelpers.CreateKeyPair().SerializedKey]);
+        }
+    }
+
     [Fact]
     public void Verify_ValidRequest_Succeeds()
     {

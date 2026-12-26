@@ -87,6 +87,13 @@ internal sealed class RequestIdentityVerifier
                     nameof(keys));
             }
 
+            if (Ed25519Verifier.HasSmallOrder(publicKey))
+            {
+                throw new ArgumentException(
+                    $"Invalid identity key '{key}': anybody can sign for this public key. Is it a placeholder?",
+                    nameof(keys));
+            }
+
             // The JWT `kid` is the full serialized key, prefix included.
             parsed[i] = new IdentityPublicKey(Encoding.UTF8.GetBytes(key), publicKey);
         }

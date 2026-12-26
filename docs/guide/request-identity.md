@@ -70,7 +70,8 @@ public class Handler : RestateLambdaHandler
 
 Keys are parsed and validated at the configuring call site, so a typo fails fast with
 `ArgumentException` rather than at the first invocation. A key must carry the `publickeyv1_`
-prefix, decode as base58, and decode to exactly 32 bytes. Calling `WithIdentityKeys()` with no
+prefix, decode as base58, and decode to exactly 32 bytes. A placeholder such as
+`publickeyv1_11111111111111111111111111111111` is refused too, because anybody can sign for it. Calling `WithIdentityKeys()` with no
 keys also throws — that would otherwise read as "identity configured" while silently leaving the
 Endpoint open.
 
