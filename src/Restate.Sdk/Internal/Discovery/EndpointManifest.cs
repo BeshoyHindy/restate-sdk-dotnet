@@ -129,7 +129,7 @@ internal sealed class HandlerManifest
             handlerType = def.IsShared ? "SHARED" : "WORKFLOW";
 
         var input = def.HasInput
-            ? new PayloadDescriptor { Required = true, ContentType = def.ContentType }
+            ? new PayloadDescriptor { Required = !def.InputIsOptional, ContentType = def.ContentType }
             : new PayloadDescriptor(); // {} — "only empty body accepted"
 
         var output = def.HasOutput

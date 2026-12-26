@@ -31,9 +31,7 @@ internal static class ClientEmitter
             var returnType = handler.OutputTypeFullName is not null
                 ? $"global::System.Threading.Tasks.ValueTask<{handler.OutputTypeFullName}>"
                 : "global::System.Threading.Tasks.ValueTask";
-            var inputParam = handler.InputTypeFullName is not null
-                ? $"{handler.InputTypeFullName} request"
-                : "";
+            var inputParam = RequestParameter(handler);
             var optionsParam = inputParam.Length > 0
                 ? $"{inputParam}, {CallOptionsType} options"
                 : $"{CallOptionsType} options";
@@ -57,9 +55,7 @@ internal static class ClientEmitter
         sb.AppendLine("{");
         foreach (var handler in service.Handlers)
         {
-            var inputParam = handler.InputTypeFullName is not null
-                ? $"{handler.InputTypeFullName} request"
-                : "";
+            var inputParam = RequestParameter(handler);
             sb.AppendLine(
                 $"    global::System.Threading.Tasks.ValueTask<global::Restate.Sdk.InvocationHandle> {handler.Name}Send({inputParam});");
         }
@@ -75,6 +71,20 @@ internal static class ClientEmitter
         EmitSendClient(sb, service, isKeyed);
 
         return sb.ToString();
+    }
+
+    private static string RequestParameter(HandlerInfo handler)
+    {
+        if (handler.InputTypeFullName is null)
+            return "";
+
+        var parameter = $"{handler.InputTypeFullName} request";
+        if (!handler.InputCanBeNull || handler.InputIsValueType)
+            return parameter;
+
+        // It accepts null without a warning. With a "?", a class that implements the interface and declares the
+        // parameter without one, as it had to look before, would get warning CS8767.
+        return $"\n#nullable disable annotations\n        {parameter}\n#nullable enable annotations\n        ";
     }
 
     private static void EmitCallClient(StringBuilder sb, ServiceInfo service, bool isKeyed)
@@ -110,9 +120,7 @@ internal static class ClientEmitter
             // even when the handler's input is a string, which would otherwise be ambiguous with
             // the keyed overload.
             var requestArg = handler.InputTypeFullName is not null ? "(object?)request" : "(object?)null";
-            var inputParam = handler.InputTypeFullName is not null
-                ? $"{handler.InputTypeFullName} request"
-                : "";
+            var inputParam = RequestParameter(handler);
             var optionsParam = inputParam.Length > 0
                 ? $"{inputParam}, {CallOptionsType} options"
                 : $"{CallOptionsType} options";
@@ -202,9 +210,7 @@ internal static class ClientEmitter
         {
             sb.AppendLine();
             var requestArg = handler.InputTypeFullName is not null ? "(object?)request" : "(object?)null";
-            var inputParam = handler.InputTypeFullName is not null
-                ? $"{handler.InputTypeFullName} request"
-                : "";
+            var inputParam = RequestParameter(handler);
 
             sb.AppendLine(
                 $"    public global::System.Threading.Tasks.ValueTask<global::Restate.Sdk.InvocationHandle> {handler.Name}Send({inputParam})");

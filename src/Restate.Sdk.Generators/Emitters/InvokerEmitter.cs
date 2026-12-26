@@ -39,10 +39,20 @@ internal static class InvokerEmitter
         sb.AppendLine("    {");
         sb.AppendLine($"        var typed = ({fqClass})instance;");
 
-        // Build the argument list for the call
-        var args = new List<string>();
+        var context = $"({handler.ContextParameterType})context";
 
-        args.Add($"({handler.ContextParameterType})context");
+        if (handler.InputHasDefault)
+        {
+            // Without the argument, the compiler fills in the default value.
+            var token = handler.HasCancellationToken ? $", @{handler.CancellationTokenName}: ct" : "";
+            sb.AppendLine("        if (input is null)");
+            sb.AppendLine("        {");
+            EmitCall(sb, "            ", handler, $"{context}{token}");
+            sb.AppendLine("        }");
+            sb.AppendLine();
+        }
+
+        var args = new List<string> { context };
 
         if (handler.InputTypeFullName is not null)
             args.Add($"({handler.InputTypeFullName})input!");
@@ -50,14 +60,19 @@ internal static class InvokerEmitter
         if (handler.HasCancellationToken)
             args.Add("ct");
 
-        var argStr = string.Join(", ", args);
-        var call = $"typed.{handler.MethodName}({argStr})";
+        EmitCall(sb, "        ", handler, string.Join(", ", args));
+        sb.AppendLine("    }");
+    }
+
+    private static void EmitCall(StringBuilder sb, string indent, HandlerInfo handler, string args)
+    {
+        var call = $"typed.{handler.MethodName}({args})";
 
         // Determine how to handle the return type
         if (handler.OutputTypeFullName is not null)
         {
             // Returns Task<T> or ValueTask<T> — await and box
-            sb.AppendLine($"        return await {call}.ConfigureAwait(false);");
+            sb.AppendLine($"{indent}return await {call}.ConfigureAwait(false);");
         }
         else
         {
@@ -65,16 +80,14 @@ internal static class InvokerEmitter
             var returnType = handler.ReturnTypeFullName;
             if (returnType == "void" || returnType == "global::System.Void")
             {
-                sb.AppendLine($"        {call};");
-                sb.AppendLine("        return null;");
+                sb.AppendLine($"{indent}{call};");
+                sb.AppendLine($"{indent}return null;");
             }
             else
             {
-                sb.AppendLine($"        await {call}.ConfigureAwait(false);");
-                sb.AppendLine("        return null;");
+                sb.AppendLine($"{indent}await {call}.ConfigureAwait(false);");
+                sb.AppendLine($"{indent}return null;");
             }
         }
-
-        sb.AppendLine("    }");
     }
 }

@@ -106,6 +106,9 @@ public sealed class RestateClientGenerator : IIncrementalGenerator
 
                 string? inputType = null;
                 var inputCanBeNull = false;
+                var inputHasDefault = false;
+                var inputIsValueType = false;
+                string? cancellationTokenName = null;
                 var contextParamType = "global::Restate.Sdk.Context";
                 var hasCt = false;
                 var hasRunContext = false;
@@ -129,6 +132,7 @@ public sealed class RestateClientGenerator : IIncrementalGenerator
                     if (param.Type.Name == "CancellationToken")
                     {
                         hasCt = true;
+                        cancellationTokenName = param.Name;
                         continue;
                     }
 
@@ -136,6 +140,8 @@ public sealed class RestateClientGenerator : IIncrementalGenerator
                     {
                         inputType = param.Type.ToDisplayString(FullyQualifiedFormat);
                         inputCanBeNull = param.NullableAnnotation == NullableAnnotation.Annotated;
+                        inputHasDefault = param.HasExplicitDefaultValue && !HasOverload(symbol, method);
+                        inputIsValueType = param.Type.IsValueType;
                     }
                 }
 
@@ -155,7 +161,7 @@ public sealed class RestateClientGenerator : IIncrementalGenerator
                     handlerName, method.Name, isShared, inputType, outputType,
                     returnType, contextParamType, hasCt,
                     inactivityTimeoutMs, abortTimeoutMs, idempotencyRetentionMs, journalRetentionMs, ingressPrivate,
-                    inputCanBeNull));
+                    inputCanBeNull, inputHasDefault, inputIsValueType, cancellationTokenName));
             }
         }
 
@@ -402,6 +408,18 @@ public sealed class RestateClientGenerator : IIncrementalGenerator
     private static bool IsRestateSdkType(ITypeSymbol type)
     {
         return type.ContainingNamespace?.ToDisplayString() == "Restate.Sdk";
+    }
+
+    /// <summary>Whether a call that leaves out the input could mean another method.</summary>
+    private static bool HasOverload(INamedTypeSymbol service, IMethodSymbol handler)
+    {
+        for (var type = service; type is not null; type = type.BaseType)
+            foreach (var method in type.GetMembers(handler.Name).OfType<IMethodSymbol>())
+                if (!method.Parameters.Select(static parameter => parameter.Type)
+                        .SequenceEqual(handler.Parameters.Select(static parameter => parameter.Type), SymbolEqualityComparer.Default))
+                    return true;
+
+        return false;
     }
 
     private static string? UnwrapReturnType(ITypeSymbol type)

@@ -52,14 +52,14 @@ internal static class ServiceDefinitionEmitter
             {
                 var hasInput = handler.InputTypeFullName is not null ? "true" : "false";
                 var hasOutput = handler.OutputTypeFullName is not null ? "true" : "false";
-                // InputReader recognizes the text of this exception.
-                var ifEmpty = handler.InputCanBeNull ? "if (data.IsEmpty) return null; " : "";
-                var ifNull = handler.InputCanBeNull
-                    ? ""
-                    : " ?? throw new global::System.InvalidOperationException(\"Deserialization returned null\")";
-                var deserializerExpr = handler.InputTypeFullName is not null
-                    ? $"static (data) => {{ {ifEmpty}var r = new global::System.Text.Json.Utf8JsonReader(data); return global::System.Text.Json.JsonSerializer.Deserialize(ref r, global::Restate.Sdk.JsonSerde.SerializerOptions.GetTypeInfo(typeof({handler.InputTypeFullName}))){ifNull}; }}"
-                    : "null";
+                var deserializerExpr = handler switch
+                {
+                    { InputTypeFullName: null } => "null",
+                    // Bound to the type, which tells the SDK that the body is optional.
+                    { InputIsOptional: true } => $"typeof({handler.InputTypeFullName}).ReadOptional",
+                    // InputReader recognizes the text of this exception.
+                    _ => $"static (data) => Read(typeof({handler.InputTypeFullName}), data) ?? throw new global::System.InvalidOperationException(\"Deserialization returned null\")"
+                };
 
                 sb.AppendLine("                    new global::Restate.Sdk.Endpoint.HandlerDefinition");
                 sb.AppendLine("                    {");
@@ -89,8 +89,40 @@ internal static class ServiceDefinitionEmitter
         }
 
         sb.AppendLine("    }");
+        sb.AppendLine(Readers);
         sb.AppendLine("}");
 
         return sb.ToString();
     }
+
+    private const string Readers = """
+
+            private static object? Read(global::System.Type type, global::System.Buffers.ReadOnlySequence<byte> data)
+            {
+                var reader = new global::System.Text.Json.Utf8JsonReader(data);
+                return global::System.Text.Json.JsonSerializer.Deserialize(
+                    ref reader, global::Restate.Sdk.JsonSerde.SerializerOptions.GetTypeInfo(type));
+            }
+
+            private static object? ReadOptional(this global::System.Type type, global::System.Buffers.ReadOnlySequence<byte> data)
+            {
+                if (data.IsEmpty)
+                    return null;
+
+                try
+                {
+                    return Read(type, data);
+                }
+                // Such as null for an int with a default value.
+                catch (global::System.Text.Json.JsonException) when (IsNull(data))
+                {
+                    return null;
+                }
+            }
+
+            private static bool IsNull(global::System.Buffers.ReadOnlySequence<byte> data)
+            {
+                return global::System.Text.Encoding.UTF8.GetString(global::System.Buffers.BuffersExtensions.ToArray(data)).Trim(' ', '\t', '\r', '\n') == "null";
+            }
+        """;
 }

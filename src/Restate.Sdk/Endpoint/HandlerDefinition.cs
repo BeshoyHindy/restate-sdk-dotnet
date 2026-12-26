@@ -34,6 +34,12 @@ public sealed class HandlerDefinition
     public Func<ReadOnlySequence<byte>, object?>? InputDeserializer { get; init; }
 
     /// <summary>
+    ///     Whether the handler can run without a body. Generated code can use only public members, so it
+    ///     says this by binding the deserializer to a type. Code of 0.6.2 and earlier never does.
+    /// </summary>
+    internal bool InputIsOptional => InputDeserializer?.Target is Type;
+
+    /// <summary>
     ///     Optional documentation for this handler, shown in the Restate Admin API.
     ///     Markdown is the conventional format.
     /// </summary>
