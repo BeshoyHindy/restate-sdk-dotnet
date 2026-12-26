@@ -80,6 +80,11 @@ internal sealed partial class InvocationStateMachine : IDisposable
     private readonly SemaphoreSlim _flushing = new(1, 1);
     private bool _shut;
 
+    // Under the gate as well: the frames written while the pipe still flushes. A pipe must not be written to
+    // then. Kestrel can repeat bytes, or stop sending until it is flushed again.
+    private readonly Queue<(MessageType Type, byte[] Payload)> _heldFrames = new();
+    private bool _pipeFlushes;
+
     // Under the gate as well: the RunAsync closures that execute, and what waits for them when the host
     // stops. The list exists once the waits have ended, and gets the completion id of each run that ends
     // later: the handler may never see its result.
@@ -317,7 +322,7 @@ internal sealed partial class InvocationStateMachine : IDisposable
             _shut = true;
             WriteFrame(type, message);
             if (type != MessageType.Suspension)
-                _writer.WriteHeaderOnly(MessageType.End);
+                WriteFrame(MessageType.End, null);
         }
 
         await FlushAsync(true, ct).ConfigureAwait(false);
@@ -332,12 +337,20 @@ internal sealed partial class InvocationStateMachine : IDisposable
         }
     }
 
-    private void WriteFrame(MessageType type, IMessage message)
+    private void WriteFrame(MessageType type, IMessage? message)
     {
-        var size = message.CalculateSize();
+        var size = message?.CalculateSize() ?? 0;
         Log.WritingCommand(Logger, InvocationId, type, size);
+
+        // Not past the frames that a failed flush left behind.
+        if (_pipeFlushes || _heldFrames.Count > 0)
+        {
+            _heldFrames.Enqueue((type, message?.ToByteArray() ?? []));
+            return;
+        }
+
         var memory = _writer.GetPayloadMemory(type, MessageFlags.None, size);
-        message.WriteTo(memory.Span[..size]);
+        message?.WriteTo(memory.Span[..size]);
         _writer.AdvancePayload(size);
     }
 
@@ -357,8 +370,11 @@ internal sealed partial class InvocationStateMachine : IDisposable
             {
                 if (_shut && !lastFrame)
                     return;
+                while (_heldFrames.TryDequeue(out var frame))
+                    _writer.WriteMessage(frame.Type, frame.Payload);
                 Log.Flushing(Logger, InvocationId);
                 flush = _writer.FlushAsync(ct);
+                _pipeFlushes = !flush.IsCompleted;
             }
 
             await flush.ConfigureAwait(false);
@@ -366,6 +382,11 @@ internal sealed partial class InvocationStateMachine : IDisposable
         }
         finally
         {
+            lock (_gate)
+            {
+                _pipeFlushes = false;
+            }
+
             _flushing.Release();
         }
     }
