@@ -69,4 +69,28 @@ internal static class Diagnostics
         "Restate",
         DiagnosticSeverity.Error,
         true);
+
+    public static readonly DiagnosticDescriptor AsyncVoidHandler = new(
+        "RESTATE010",
+        "Handler is async void",
+        "Handler '{0}' is 'async void', so Restate cannot wait for it, and an exception in it ends the process. Return a 'Task'.",
+        "Restate",
+        DiagnosticSeverity.Error,
+        true);
+
+    public static readonly DiagnosticDescriptor ContextDoesNotFit = new(
+        "RESTATE011",
+        "Context does not fit the handler",
+        "Handler '{0}' takes the context '{1}', but a [{2}] of a [{3}] gets '{4}'. Change the parameter to '{4}'.",
+        "Restate",
+        DiagnosticSeverity.Error,
+        true);
+
+    public static readonly DiagnosticDescriptor InvalidName = new(
+        "RESTATE012",
+        "Name that Restate refuses",
+        "Restate refuses the name '{0}' of a {1}. {2}.",
+        "Restate",
+        DiagnosticSeverity.Error,
+        true);
 }

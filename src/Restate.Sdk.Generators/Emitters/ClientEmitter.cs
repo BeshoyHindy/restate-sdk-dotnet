@@ -35,15 +35,15 @@ internal static class ClientEmitter
             var optionsParam = inputParam.Length > 0
                 ? $"{inputParam}, {CallOptionsType} options"
                 : $"{CallOptionsType} options";
-            sb.AppendLine($"    {returnType} {handler.Name}Async({inputParam});");
-            sb.AppendLine($"    {returnType} {handler.Name}Async({optionsParam});");
+            sb.AppendLine($"    {returnType} {handler.ClientName}Async({inputParam});");
+            sb.AppendLine($"    {returnType} {handler.ClientName}Async({optionsParam});");
 
             // Future method — non-blocking, for concurrent patterns
             if (handler.OutputTypeFullName is not null)
             {
                 var futureReturnType = $"global::Restate.Sdk.IDurableFuture<{handler.OutputTypeFullName}>";
-                sb.AppendLine($"    {futureReturnType} {handler.Name}Future({inputParam});");
-                sb.AppendLine($"    {futureReturnType} {handler.Name}Future({optionsParam});");
+                sb.AppendLine($"    {futureReturnType} {handler.ClientName}Future({inputParam});");
+                sb.AppendLine($"    {futureReturnType} {handler.ClientName}Future({optionsParam});");
             }
         }
 
@@ -57,7 +57,7 @@ internal static class ClientEmitter
         {
             var inputParam = RequestParameter(handler);
             sb.AppendLine(
-                $"    global::System.Threading.Tasks.ValueTask<global::Restate.Sdk.InvocationHandle> {handler.Name}Send({inputParam});");
+                $"    global::System.Threading.Tasks.ValueTask<global::Restate.Sdk.InvocationHandle> {handler.ClientName}Send({inputParam});");
         }
 
         sb.AppendLine("}");
@@ -125,38 +125,38 @@ internal static class ClientEmitter
                 ? $"{inputParam}, {CallOptionsType} options"
                 : $"{CallOptionsType} options";
             var target = isKeyed
-                ? $"\"{service.ServiceName}\", _key, \"{handler.Name}\""
-                : $"\"{service.ServiceName}\", \"{handler.Name}\"";
+                ? $"{Literal.Of(service.ServiceName)}, _key, {Literal.Of(handler.Name)}"
+                : $"{Literal.Of(service.ServiceName)}, {Literal.Of(handler.Name)}";
 
             if (handler.OutputTypeFullName is not null)
             {
                 var returnType = $"global::System.Threading.Tasks.ValueTask<{handler.OutputTypeFullName}>";
-                sb.AppendLine($"    public {returnType} {handler.Name}Async({inputParam})");
+                sb.AppendLine($"    public {returnType} {handler.ClientName}Async({inputParam})");
                 sb.AppendLine(
                     $"        => _context.Call<{handler.OutputTypeFullName}>({target}, {requestArg});");
 
                 sb.AppendLine();
-                sb.AppendLine($"    public {returnType} {handler.Name}Async({optionsParam})");
+                sb.AppendLine($"    public {returnType} {handler.ClientName}Async({optionsParam})");
                 sb.AppendLine(
                     $"        => _context.Call<{handler.OutputTypeFullName}>({target}, {requestArg}, options);");
 
                 // Future methods
                 sb.AppendLine();
                 var futureReturnType = $"global::Restate.Sdk.IDurableFuture<{handler.OutputTypeFullName}>";
-                sb.AppendLine($"    public {futureReturnType} {handler.Name}Future({inputParam})");
+                sb.AppendLine($"    public {futureReturnType} {handler.ClientName}Future({inputParam})");
                 sb.AppendLine(
                     $"        => _context.CallFuture<{handler.OutputTypeFullName}>({target}, {requestArg});");
 
                 sb.AppendLine();
-                sb.AppendLine($"    public {futureReturnType} {handler.Name}Future({optionsParam})");
+                sb.AppendLine($"    public {futureReturnType} {handler.ClientName}Future({optionsParam})");
                 sb.AppendLine(
                     $"        => _context.CallFuture<{handler.OutputTypeFullName}>({target}, {requestArg}, options);");
             }
             else
             {
-                EmitVoidCall(sb, handler.Name, inputParam, target, requestArg, null);
+                EmitVoidCall(sb, handler.ClientName, inputParam, target, requestArg, null);
                 sb.AppendLine();
-                EmitVoidCall(sb, handler.Name, optionsParam, target, requestArg, "options");
+                EmitVoidCall(sb, handler.ClientName, optionsParam, target, requestArg, "options");
             }
         }
 
@@ -213,16 +213,16 @@ internal static class ClientEmitter
             var inputParam = RequestParameter(handler);
 
             sb.AppendLine(
-                $"    public global::System.Threading.Tasks.ValueTask<global::Restate.Sdk.InvocationHandle> {handler.Name}Send({inputParam})");
+                $"    public global::System.Threading.Tasks.ValueTask<global::Restate.Sdk.InvocationHandle> {handler.ClientName}Send({inputParam})");
 
             // Passing the SendOptions whole carries the scope and limit key too, not just the
             // delay and idempotency key.
             if (isKeyed)
                 sb.AppendLine(
-                    $"        => _context.Send(\"{service.ServiceName}\", _key, \"{handler.Name}\", {requestArg}, _options ?? default);");
+                    $"        => _context.Send({Literal.Of(service.ServiceName)}, _key, {Literal.Of(handler.Name)}, {requestArg}, _options ?? default);");
             else
                 sb.AppendLine(
-                    $"        => _context.Send(\"{service.ServiceName}\", \"{handler.Name}\", {requestArg}, _options ?? default);");
+                    $"        => _context.Send({Literal.Of(service.ServiceName)}, {Literal.Of(handler.Name)}, {requestArg}, _options ?? default);");
         }
 
         sb.AppendLine("}");

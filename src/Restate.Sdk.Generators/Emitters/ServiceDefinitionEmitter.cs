@@ -44,7 +44,7 @@ internal static class ServiceDefinitionEmitter
             sb.AppendLine($"        global::Restate.Sdk.Endpoint.ServiceDefinitionRegistry.Register<{fqClass}>(");
             sb.AppendLine("            new global::Restate.Sdk.Endpoint.ServiceDefinition");
             sb.AppendLine("            {");
-            sb.AppendLine($"                Name = \"{service.ServiceName}\",");
+            sb.AppendLine($"                Name = {Literal.Of(service.ServiceName)},");
             sb.AppendLine($"                Type = {serviceType},");
             sb.AppendLine(
                 $"                Factory = static (sp) => sp.GetService(typeof({fqClass})) ?? throw new global::System.InvalidOperationException(\"Service '{fqClass}' not registered in DI\"),");
@@ -66,7 +66,7 @@ internal static class ServiceDefinitionEmitter
 
                 sb.AppendLine("                    new global::Restate.Sdk.Endpoint.HandlerDefinition");
                 sb.AppendLine("                    {");
-                sb.AppendLine($"                        Name = \"{handler.Name}\",");
+                sb.AppendLine($"                        Name = {Literal.Of(handler.Name)},");
                 sb.AppendLine($"                        IsShared = {(handler.IsShared ? "true" : "false")},");
                 var invoker = $"{service.ClassName}Invokers.{handler.MethodName}";
                 if (handler.OutputIsPolymorphic)

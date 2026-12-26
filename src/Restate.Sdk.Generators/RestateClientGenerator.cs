@@ -183,7 +183,7 @@ public sealed class RestateClientGenerator : IIncrementalGenerator
         if (context.SemanticModel.GetDeclaredSymbol(classDecl) is not INamedTypeSymbol symbol)
             return ImmutableArray<Diagnostic>.Empty;
 
-        var (serviceKindAttr, _, _, workflowRetention) = GetServiceInfo(symbol);
+        var (serviceKindAttr, serviceName, kind, workflowRetention) = GetServiceInfo(symbol);
 
         if (serviceKindAttr is null)
             return ImmutableArray<Diagnostic>.Empty;
@@ -206,6 +206,13 @@ public sealed class RestateClientGenerator : IIncrementalGenerator
         var isWorkflow = serviceKindAttr == "Restate.Sdk.WorkflowAttribute";
 
         var diagnostics = ImmutableArray.CreateBuilder<Diagnostic>();
+
+        // RESTATE012: Name that Restate refuses
+        if (RestateName.CheckService(serviceName!) is { } serviceNameProblem)
+            diagnostics.Add(Diagnostic.Create(
+                Diagnostics.InvalidName,
+                classDecl.Identifier.GetLocation(),
+                serviceName, "service", serviceNameProblem));
 
         var hasRunHandler = false;
 
@@ -249,6 +256,20 @@ public sealed class RestateClientGenerator : IIncrementalGenerator
                     method.Locations.FirstOrDefault() ?? classDecl.GetLocation(),
                     method.Name));
 
+            if (RestateName.CheckHandler(handlerName) is { } handlerNameProblem)
+                diagnostics.Add(Diagnostic.Create(
+                    Diagnostics.InvalidName,
+                    method.Locations.FirstOrDefault() ?? classDecl.GetLocation(),
+                    handlerName, "handler", handlerNameProblem));
+
+            // RESTATE010: async void
+            if (method is { IsAsync: true, ReturnsVoid: true })
+                diagnostics.Add(Diagnostic.Create(
+                    Diagnostics.AsyncVoidHandler,
+                    method.Locations.FirstOrDefault() ?? classDecl.GetLocation(),
+                    method.Name));
+
+            var givenContext = GivenContext(kind, isShared);
             var hasContext = false;
             var hasRunContext = false;
             var inputParamCount = 0;
@@ -259,6 +280,13 @@ public sealed class RestateClientGenerator : IIncrementalGenerator
                 if (IsContextType(param.Type))
                 {
                     hasContext = true;
+
+                    // RESTATE011: Context that the invoker cannot supply
+                    if (!Fits(param.Type, givenContext, context.SemanticModel.Compilation))
+                        diagnostics.Add(Diagnostic.Create(
+                            Diagnostics.ContextDoesNotFit,
+                            method.Locations.FirstOrDefault() ?? classDecl.GetLocation(),
+                            method.Name, param.Type.Name, isShared ? "SharedHandler" : "Handler", kind, givenContext));
                     continue;
                 }
 
@@ -386,6 +414,23 @@ public sealed class RestateClientGenerator : IIncrementalGenerator
         // Nothing else qualifies: the invoker casts the runtime Context to the declared type, so a
         // type that merely implements or extends a context interface can never be supplied.
         return IsContextInterface(type);
+    }
+
+    /// <summary>The context that the SDK creates for a handler: see CreateContext in InvocationHandler.</summary>
+    private static string GivenContext(ServiceKind kind, bool isShared)
+    {
+        return kind switch
+        {
+            ServiceKind.VirtualObject => isShared ? "SharedObjectContext" : "ObjectContext",
+            ServiceKind.Workflow => isShared ? "SharedWorkflowContext" : "WorkflowContext",
+            _ => "Context"
+        };
+    }
+
+    private static bool Fits(ITypeSymbol declared, string givenContext, Compilation compilation)
+    {
+        var given = compilation.GetTypeByMetadataName($"Restate.Sdk.{givenContext}");
+        return given is null || compilation.ClassifyCommonConversion(given, declared).IsImplicit;
     }
 
     private static bool IsContextInterface(ITypeSymbol type)
