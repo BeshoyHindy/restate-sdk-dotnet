@@ -10,14 +10,14 @@ internal sealed class ServiceInfo : IEquatable<ServiceInfo>
         string serviceName,
         ServiceKind kind,
         ImmutableArray<HandlerInfo> handlers,
-        string? workflowRetention = null)
+        long? workflowRetentionMs = null)
     {
         Namespace = @namespace;
         ClassName = className;
         ServiceName = serviceName;
         Kind = kind;
         Handlers = handlers;
-        WorkflowRetention = workflowRetention;
+        WorkflowRetentionMs = workflowRetentionMs;
     }
 
     public string Namespace { get; }
@@ -25,14 +25,14 @@ internal sealed class ServiceInfo : IEquatable<ServiceInfo>
     public string ServiceName { get; }
     public ServiceKind Kind { get; }
     public ImmutableArray<HandlerInfo> Handlers { get; }
-    public string? WorkflowRetention { get; }
+    public long? WorkflowRetentionMs { get; }
 
     public bool Equals(ServiceInfo? other)
     {
         if (other is null) return false;
         if (Namespace != other.Namespace || ClassName != other.ClassName
                                          || ServiceName != other.ServiceName || Kind != other.Kind
-                                         || WorkflowRetention != other.WorkflowRetention)
+                                         || WorkflowRetentionMs != other.WorkflowRetentionMs)
             return false;
         if (Handlers.Length != other.Handlers.Length)
             return false;
@@ -56,7 +56,7 @@ internal sealed class ServiceInfo : IEquatable<ServiceInfo>
             hash = hash * 31 + (ClassName?.GetHashCode() ?? 0);
             hash = hash * 31 + (ServiceName?.GetHashCode() ?? 0);
             hash = hash * 31 + Kind.GetHashCode();
-            hash = hash * 31 + (WorkflowRetention?.GetHashCode() ?? 0);
+            hash = hash * 31 + (WorkflowRetentionMs?.GetHashCode() ?? 0);
             foreach (var h in Handlers)
                 hash = hash * 31 + h.GetHashCode();
             return hash;
