@@ -22,8 +22,8 @@ internal static class JwtV1
     /// <param name="keys">The configured identity keys.</param>
     /// <param name="expectedAudience">The exact request path the token must be scoped to.</param>
     /// <param name="nowUnixSeconds">The current time as Unix seconds.</param>
-    /// <returns><see langword="true" /> if the token is valid; otherwise <see langword="false" />.</returns>
-    public static bool TryValidate(
+    /// <returns>Why the token is refused, or <see cref="IdentityRefusal.None" />.</returns>
+    public static IdentityRefusal Check(
         ReadOnlySpan<byte> token,
         IdentityPublicKey[] keys,
         string expectedAudience,
@@ -31,17 +31,17 @@ internal static class JwtV1
     {
         try
         {
-            return IsValid(token, keys, expectedAudience, nowUnixSeconds);
+            return CheckCore(token, keys, expectedAudience, nowUnixSeconds);
         }
         catch (Exception)
         {
             // Text that is not JSON throws, and so does half of a surrogate pair. Anybody can send a token,
             // so whatever else one can break must refuse the request too, and not fail it.
-            return false;
+            return IdentityRefusal.Malformed;
         }
     }
 
-    private static bool IsValid(
+    private static IdentityRefusal CheckCore(
         ReadOnlySpan<byte> token,
         IdentityPublicKey[] keys,
         string expectedAudience,
@@ -51,13 +51,13 @@ internal static class JwtV1
         int firstDot = token.IndexOf((byte)'.');
         if (firstDot <= 0)
         {
-            return false;
+            return IdentityRefusal.Malformed;
         }
 
         int secondDot = token[(firstDot + 1)..].IndexOf((byte)'.');
         if (secondDot <= 0)
         {
-            return false;
+            return IdentityRefusal.Malformed;
         }
 
         secondDot += firstDot + 1;
@@ -67,28 +67,28 @@ internal static class JwtV1
         ReadOnlySpan<byte> signatureSegment = token[(secondDot + 1)..];
         if (signatureSegment.IsEmpty || signatureSegment.Contains((byte)'.'))
         {
-            return false;
+            return IdentityRefusal.Malformed;
         }
 
         // Signature must decode to exactly 64 bytes.
         Span<byte> signature = stackalloc byte[Ed25519Verifier.SignatureSize];
         if (!TryDecodeSegmentExact(signatureSegment, signature))
         {
-            return false;
+            return IdentityRefusal.Malformed;
         }
 
         // Header: alg must be EdDSA and kid must resolve to a configured key.
-        byte[]? publicKey = DecodeAndParseHeader(headerSegment, keys);
-        if (publicKey is null)
+        var refusal = DecodeAndParseHeader(headerSegment, keys, out byte[]? publicKey);
+        if (refusal != IdentityRefusal.None)
         {
-            return false;
+            return refusal;
         }
 
         // Ed25519 signature over the ASCII bytes of "base64url(header).base64url(payload)" —
         // exactly the token prefix up to the second dot.
         if (!Ed25519Verifier.Verify(signature, token[..secondDot], publicKey))
         {
-            return false;
+            return IdentityRefusal.WrongSignature;
         }
 
         // Claims: exp/nbf required and bracketing now, aud must equal the request path.
@@ -102,18 +102,20 @@ internal static class JwtV1
         return status == OperationStatus.Done && consumed == segment.Length && written == destination.Length;
     }
 
-    private static byte[]? DecodeAndParseHeader(ReadOnlySpan<byte> headerSegment, IdentityPublicKey[] keys)
+    private static IdentityRefusal DecodeAndParseHeader(
+        ReadOnlySpan<byte> headerSegment, IdentityPublicKey[] keys, out byte[]? publicKey)
     {
+        publicKey = null;
         byte[] rented = ArrayPool<byte>.Shared.Rent(Base64Url.GetMaxDecodedLength(headerSegment.Length));
         try
         {
             OperationStatus status = Base64Url.DecodeFromUtf8(headerSegment, rented, out int consumed, out int written);
             if (status != OperationStatus.Done || consumed != headerSegment.Length)
             {
-                return null;
+                return IdentityRefusal.Malformed;
             }
 
-            return ParseHeader(rented.AsSpan(0, written), keys);
+            return ParseHeader(rented.AsSpan(0, written), keys, out publicKey);
         }
         finally
         {
@@ -122,20 +124,20 @@ internal static class JwtV1
     }
 
     /// <summary>
-    ///     Parses the JOSE header and returns the public key matching its <c>kid</c>,
-    ///     or <see langword="null" /> if the header is malformed, <c>alg</c> is not
-    ///     <c>EdDSA</c>, or the <c>kid</c> is unknown.
+    ///     Parses the JOSE header and finds the public key matching its <c>kid</c>. A header whose
+    ///     <c>alg</c> is not <c>EdDSA</c> is malformed.
     /// </summary>
-    private static byte[]? ParseHeader(ReadOnlySpan<byte> headerJson, IdentityPublicKey[] keys)
+    private static IdentityRefusal ParseHeader(
+        ReadOnlySpan<byte> headerJson, IdentityPublicKey[] keys, out byte[]? matchedKey)
     {
+        matchedKey = null;
         Utf8JsonReader reader = new(headerJson);
         if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
         {
-            return null;
+            return IdentityRefusal.Malformed;
         }
 
         bool algValid = false;
-        byte[]? matchedKey = null;
 
         while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
         {
@@ -144,7 +146,7 @@ internal static class JwtV1
                 // Every occurrence must be exactly "EdDSA" — "none", "HS256", etc. are rejected.
                 if (!reader.Read() || reader.TokenType != JsonTokenType.String || !reader.ValueTextEquals("EdDSA"u8))
                 {
-                    return null;
+                    return IdentityRefusal.Malformed;
                 }
 
                 algValid = true;
@@ -153,7 +155,7 @@ internal static class JwtV1
             {
                 if (!reader.Read() || reader.TokenType != JsonTokenType.String)
                 {
-                    return null;
+                    return IdentityRefusal.Malformed;
                 }
 
                 matchedKey = null;
@@ -174,13 +176,19 @@ internal static class JwtV1
 
         if (reader.TokenType != JsonTokenType.EndObject || reader.Read())
         {
-            return null; // Malformed object or trailing content.
+            return IdentityRefusal.Malformed; // Malformed object or trailing content.
         }
 
-        return algValid ? matchedKey : null;
+        if (!algValid)
+        {
+            return IdentityRefusal.Malformed;
+        }
+
+        return matchedKey is null ? IdentityRefusal.UnknownKey : IdentityRefusal.None;
     }
 
-    private static bool DecodeAndValidateClaims(ReadOnlySpan<byte> payloadSegment, string expectedAudience, long nowUnixSeconds)
+    private static IdentityRefusal DecodeAndValidateClaims(
+        ReadOnlySpan<byte> payloadSegment, string expectedAudience, long nowUnixSeconds)
     {
         byte[] rented = ArrayPool<byte>.Shared.Rent(Base64Url.GetMaxDecodedLength(payloadSegment.Length));
         try
@@ -188,7 +196,7 @@ internal static class JwtV1
             OperationStatus status = Base64Url.DecodeFromUtf8(payloadSegment, rented, out int consumed, out int written);
             if (status != OperationStatus.Done || consumed != payloadSegment.Length)
             {
-                return false;
+                return IdentityRefusal.Malformed;
             }
 
             return ValidateClaims(rented.AsSpan(0, written), expectedAudience, nowUnixSeconds);
@@ -204,12 +212,13 @@ internal static class JwtV1
     ///     <c>nbf &lt;= now &lt;= exp</c>; <c>aud</c> (string or single-element array) must equal
     ///     <paramref name="expectedAudience" />.
     /// </summary>
-    private static bool ValidateClaims(ReadOnlySpan<byte> payloadJson, string expectedAudience, long nowUnixSeconds)
+    private static IdentityRefusal ValidateClaims(
+        ReadOnlySpan<byte> payloadJson, string expectedAudience, long nowUnixSeconds)
     {
         Utf8JsonReader reader = new(payloadJson);
         if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
         {
-            return false;
+            return IdentityRefusal.Malformed;
         }
 
         bool hasExp = false;
@@ -224,7 +233,7 @@ internal static class JwtV1
             {
                 if (!reader.Read() || reader.TokenType != JsonTokenType.Number || !reader.TryGetInt64(out exp))
                 {
-                    return false;
+                    return IdentityRefusal.Malformed;
                 }
 
                 hasExp = true;
@@ -233,7 +242,7 @@ internal static class JwtV1
             {
                 if (!reader.Read() || reader.TokenType != JsonTokenType.Number || !reader.TryGetInt64(out nbf))
                 {
-                    return false;
+                    return IdentityRefusal.Malformed;
                 }
 
                 hasNbf = true;
@@ -242,7 +251,7 @@ internal static class JwtV1
             {
                 if (!reader.Read())
                 {
-                    return false;
+                    return IdentityRefusal.Malformed;
                 }
 
                 if (reader.TokenType == JsonTokenType.String)
@@ -254,18 +263,18 @@ internal static class JwtV1
                     // The server signs a single audience; only single-element arrays are accepted.
                     if (!reader.Read() || reader.TokenType != JsonTokenType.String)
                     {
-                        return false;
+                        return IdentityRefusal.Malformed;
                     }
 
                     audValid = reader.ValueTextEquals(expectedAudience);
                     if (!reader.Read() || reader.TokenType != JsonTokenType.EndArray)
                     {
-                        return false;
+                        return IdentityRefusal.Malformed;
                     }
                 }
                 else
                 {
-                    return false;
+                    return IdentityRefusal.Malformed;
                 }
             }
             else
@@ -276,9 +285,24 @@ internal static class JwtV1
 
         if (reader.TokenType != JsonTokenType.EndObject || reader.Read())
         {
-            return false; // Malformed object or trailing content.
+            return IdentityRefusal.Malformed; // Malformed object or trailing content.
         }
 
-        return hasExp && hasNbf && audValid && nowUnixSeconds >= nbf && nowUnixSeconds <= exp;
+        if (!hasExp || !hasNbf)
+        {
+            return IdentityRefusal.Malformed;
+        }
+
+        if (nowUnixSeconds < nbf)
+        {
+            return IdentityRefusal.NotYetValid;
+        }
+
+        if (nowUnixSeconds > exp)
+        {
+            return IdentityRefusal.Expired;
+        }
+
+        return audValid ? IdentityRefusal.None : IdentityRefusal.WrongPath;
     }
 }

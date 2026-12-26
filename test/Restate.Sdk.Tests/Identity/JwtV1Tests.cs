@@ -27,7 +27,7 @@ public class JwtV1Tests
 
     private bool Validate(string token, string audience = Audience, long now = Now)
     {
-        return JwtV1.TryValidate(Encoding.UTF8.GetBytes(token), _keys, audience, now);
+        return JwtV1.Check(Encoding.UTF8.GetBytes(token), _keys, audience, now) == IdentityRefusal.None;
     }
 
     [Fact]
@@ -126,7 +126,7 @@ public class JwtV1Tests
         IdentityPublicKey[] keys = [.. _keys, ToIdentityKey(otherKid, otherKey)];
         string token = IdentityTestHelpers.CreateJwt(otherKey, otherKid, Audience, Now);
 
-        Assert.True(JwtV1.TryValidate(Encoding.UTF8.GetBytes(token), keys, Audience, Now));
+        Assert.Equal(IdentityRefusal.None, JwtV1.Check(Encoding.UTF8.GetBytes(token), keys, Audience, Now));
     }
 
     [Theory]

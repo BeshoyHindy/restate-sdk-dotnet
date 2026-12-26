@@ -8,6 +8,7 @@ using Amazon.Lambda.APIGatewayEvents;
 using Amazon.Lambda.Core;
 using Amazon.Lambda.Serialization.SystemTextJson;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Restate.Sdk.Hosting;
 using Restate.Sdk.Internal;
 using Restate.Sdk.Internal.Discovery;
@@ -42,6 +43,7 @@ public abstract class RestateLambdaHandler
     private ILoggerFactory? _loggerFactory;
     private readonly RestateTelemetryOptions _telemetryOptions = new();
     private readonly RequestIdentityVerifier? _identityVerifier;
+    private readonly ILogger _logger;
 
     /// <summary>
     ///     Initializes the Lambda handler, building the service registry from registered services.
@@ -52,8 +54,9 @@ public abstract class RestateLambdaHandler
         _registry = ServiceRegistry.FromTypes(_serviceTypes);
         _handler = new InvocationHandler(_loggerFactory, _telemetryOptions);
         _identityVerifier = _identityKeys.Count > 0 ? RequestIdentityVerifier.FromKeys(_identityKeys) : null;
-        if (_identityVerifier is null && _loggerFactory is not null)
-            Log.IdentityVerificationDisabled(_loggerFactory.CreateLogger("Restate.Endpoint"));
+        _logger = _loggerFactory?.CreateLogger("Restate.Endpoint") ?? NullLogger.Instance;
+        if (_identityVerifier is null)
+            Log.IdentityVerificationDisabled(_logger);
     }
 
     /// <summary>
@@ -190,12 +193,24 @@ public abstract class RestateLambdaHandler
     }
 
     /// <summary>Verifies the request identity headers against the configured keys.</summary>
-    private static bool VerifyRequestIdentity(
+    private bool VerifyRequestIdentity(
         RequestIdentityVerifier verifier, APIGatewayProxyRequest request, string audience)
     {
-        var scheme = GetHeader(request, RequestIdentityVerifier.SignatureSchemeHeader);
-        var token = GetHeader(request, RequestIdentityVerifier.JwtHeader);
-        return verifier.Verify(scheme, token, audience);
+        var refusal = IsRepeated(RequestIdentityVerifier.SignatureSchemeHeader) ||
+                      IsRepeated(RequestIdentityVerifier.JwtHeader)
+            ? IdentityRefusal.RepeatedHeader
+            : verifier.Check(
+                GetHeader(request, RequestIdentityVerifier.SignatureSchemeHeader),
+                GetHeader(request, RequestIdentityVerifier.JwtHeader),
+                audience);
+        if (refusal == IdentityRefusal.None)
+            return true;
+
+        verifier.LogRefusal(_logger, refusal);
+        return false;
+
+        bool IsRepeated(string name) => request.MultiValueHeaders?.Any(header =>
+            string.Equals(header.Key, name, StringComparison.OrdinalIgnoreCase) && header.Value is { Count: > 1 }) == true;
     }
 
     /// <summary>
