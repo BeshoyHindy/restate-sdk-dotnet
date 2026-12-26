@@ -196,7 +196,9 @@ QuoteReply[] quotes = await ctx.All(first, second);
 | `AllSettled` | Every future | Gives you each result or error |
 | `WaitAll` | Each future in turn | Hands you the future and its error |
 
-`ctx.RunAsync(name, action)` is `Run` as a future. Await it before the handler returns: the result of code that still runs when the attempt ends is lost. If the invocation was suspended, the next attempt runs that code again.
+`ctx.RunAsync(name, action)` is `Run` as a future. Await it before the handler returns: the result of code that still runs at that moment is lost.
+
+Before Restate suspends an invocation, every `RunAsync` that still runs ends, and its result is stored. Until then the handler sees no other result, so give slow code a time limit. Code that has not ended when the attempt is stopped, for example shortly before an AWS Lambda function times out, runs again in the next attempt.
 
 A `RunAsync` counts as failed only when its action throws a `TerminalException`. With any other exception, the method that takes that future ends the attempt, and Restate retries the handler. This holds for all five methods.
 

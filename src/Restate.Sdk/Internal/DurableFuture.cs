@@ -23,6 +23,9 @@ internal interface IArrivalOrderedFuture
 
     /// <summary>The runtime's delivery for this future, before any deserialization.</summary>
     RawCompletion Completion { get; }
+
+    /// <summary>The run that this attempt executes for the future, or null for any other future.</summary>
+    RunCompletion? Run => null;
 }
 
 /// <summary>
@@ -422,7 +425,7 @@ internal sealed class VoidDurableFuture : IDurableFuture<bool>, IDurableFuture, 
 ///     A future for a Run that executes in this attempt. The combinators see it settle with the write
 ///     of its result; the handler gets the value the closure returned, or its exception.
 /// </summary>
-internal sealed class RunFuture<T>(CompletionSource completion, Task<T> execution, InvocationStateMachine? invocation = null)
+internal sealed class RunFuture<T>(RunCompletion completion, Task<T> execution, InvocationStateMachine? invocation = null)
     : IDurableFuture<T>, IArrivalOrderedFuture
 {
     private RawCompletion? _completion;
@@ -431,10 +434,13 @@ internal sealed class RunFuture<T>(CompletionSource completion, Task<T> executio
 
     public RawCompletion Completion => _completion ??= RawCompletion.OfDelivery(completion.Task, invocation);
 
+    public RunCompletion Run => completion;
+
     public string? InvocationId => null;
 
     public ValueTask<T> GetResult()
     {
+        completion.Use();
         return HandlerWait.Of(execution, invocation);
     }
 

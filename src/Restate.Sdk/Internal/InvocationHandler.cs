@@ -84,6 +84,8 @@ internal sealed class InvocationHandler
         // Runs at once when the host is stopping already.
         using var stopping = _hostStopping.UnsafeRegister(
             static state => ((InvocationStateMachine)state!).StopWaiting(), sm);
+        using var aborted = ct.UnsafeRegister(
+            static state => ((InvocationStateMachine)state!).GiveUpRuns(), sm);
         Task? incomingTask = null;
         Activity? activity = null;
         IDisposable? invocationLogScope = null;
@@ -129,7 +131,7 @@ internal sealed class InvocationHandler
             else if (sm.ToldToSuspend)
             {
                 outcome = InvocationOutcome.Suspended;
-                await SuspendAsync(sm, logger, ct).ConfigureAwait(false);
+                await SuspendAsync(sm, logger).ConfigureAwait(false);
             }
             else
             {
@@ -153,7 +155,7 @@ internal sealed class InvocationHandler
         {
             // A wait that cannot end in this attempt threw, whatever became of its exception since.
             outcome = InvocationOutcome.Suspended;
-            await SuspendAsync(sm, logger, ct).ConfigureAwait(false);
+            await SuspendAsync(sm, logger).ConfigureAwait(false);
         }
         catch (TerminalException ex)
         {
@@ -258,12 +260,12 @@ internal sealed class InvocationHandler
         }
     }
 
-    private static async Task SuspendAsync(InvocationStateMachine sm, ILogger logger, CancellationToken ct)
+    private static async Task SuspendAsync(InvocationStateMachine sm, ILogger logger)
     {
         Log.InvocationSuspending(logger, sm.InvocationId);
         try
         {
-            await sm.UntilRunsEndAsync(ct).ConfigureAwait(false);
+            await sm.UntilRunsEndAsync().ConfigureAwait(false);
             await sm.SuspendAsync(CancellationToken.None).ConfigureAwait(false);
         }
         catch { /* Stream already broken — nothing more we can do */ }

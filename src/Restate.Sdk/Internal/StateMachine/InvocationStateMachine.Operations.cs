@@ -415,7 +415,7 @@ internal sealed partial class InvocationStateMachine
             _executingRuns++;
         }
 
-        var completion = new CompletionSource();
+        var completion = new RunCompletion((int)completionId);
         // Nobody may await the execution: a combinator reads a failure from the completion, and a run can
         // fail after its attempt has ended.
         var execution = ExecuteRunFutureAsync(name, action, completionId, completion, ct).Observed();
@@ -424,8 +424,9 @@ internal sealed partial class InvocationStateMachine
 
     /// <summary>Executes the closure of a RunAsync. It ends on any thread, also after the attempt has ended.</summary>
     private async Task<T> ExecuteRunFutureAsync<T>(string name, Func<Task<T>> action, uint completionId,
-        CompletionSource completion, CancellationToken ct)
+        RunCompletion completion, CancellationToken ct)
     {
+        InsideRun.Value = true; // Ends with this method.
         try
         {
             T result;
@@ -471,50 +472,73 @@ internal sealed partial class InvocationStateMachine
         }
         finally
         {
-            EndRun(completionId, completion);
+            EndRun(completion);
         }
     }
 
-    private void EndRun(uint completionId, CompletionSource completion)
+    private void EndRun(RunCompletion completion)
+    {
+        TaskCompletionSource? lastRunEnded;
+        bool giveUpWaits;
+        lock (_gate)
+        {
+            if (_lastRunEnded is not null)
+            {
+                completion.EndedLate = true;
+                _suspension.Add(completion);
+            }
+
+            if (--_executingRuns > 0)
+                return;
+            lastRunEnded = _lastRunEnded;
+            _lastRunEnded = null;
+            giveUpWaits = _hostStopping && !_shut;
+        }
+
+        if (giveUpWaits)
+            PoisonWaits();
+        lastRunEnded?.TrySetResult();
+    }
+
+    /// <summary>
+    ///     Waits, before the attempt suspends, for the runs that still execute. Another attempt would
+    ///     execute them again. An abort ends the wait. A wait inside a run does not wait for that run.
+    /// </summary>
+    internal async Task UntilRunsEndAsync()
+    {
+        if (InsideRun.Value)
+            return;
+
+        while (true)
+        {
+            Task ended;
+            lock (_gate)
+            {
+                if (_executingRuns == 0 || _runsGivenUp)
+                    return;
+                _lastRunEnded ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                ended = _lastRunEnded.Task;
+            }
+
+            await ended.ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    ///     Lets the attempt suspend while runs execute, because it is aborted or its connection is broken.
+    ///     On AWS Lambda this happens shortly before the function times out, so the suspension still arrives.
+    /// </summary>
+    internal void GiveUpRuns()
     {
         TaskCompletionSource? lastRunEnded;
         lock (_gate)
         {
-            if (_runsEndedLate is not null)
-            {
-                if (completion.Task.IsCanceled || completion.Task.Exception?.InnerException is RunWithoutResultException)
-                    _lateRunFailure ??= completion.Task.Exception?.InnerException ?? new TaskCanceledException();
-                else
-                    _runsEndedLate.Add((int)completionId);
-            }
-
-            if (--_executingRuns > 0 || !_hostStopping || _shut)
-                return;
-            _runsEndedLate ??= [];
+            _runsGivenUp = true;
             lastRunEnded = _lastRunEnded;
+            _lastRunEnded = null;
         }
 
         lastRunEnded?.TrySetResult();
-        PoisonWaits();
-    }
-
-    /// <summary>
-    ///     Waits, when the host stops, for the runs that still execute. Another attempt would execute them
-    ///     again. The request is aborted when the host has waited for its shutdown timeout.
-    /// </summary>
-    internal async Task UntilRunsEndAsync(CancellationToken ct)
-    {
-        Task ended;
-        lock (_gate)
-        {
-            if (!_hostStopping || _executingRuns == 0)
-                return;
-            _runsEndedLate ??= [];
-            _lastRunEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            ended = _lastRunEnded.Task;
-        }
-
-        await ended.WaitAsync(ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -524,7 +548,9 @@ internal sealed partial class InvocationStateMachine
     /// </summary>
     private void WriteRunResult(Gen.ProposeRunCompletionMessage proposal, CompletionSource completion)
     {
-        WriteCommand(MessageType.ProposeRunCompletion, proposal);
+        // The suspension is decided, and it would not name this result.
+        if (!_suspending)
+            WriteCommand(MessageType.ProposeRunCompletion, proposal);
         completion.ArrivalOrder = _arrivals.Next();
     }
 
@@ -1481,24 +1507,28 @@ internal sealed partial class InvocationStateMachine
         if (State is InvocationState.Closed or InvocationState.Suspended)
             return;
 
-        Exception? lateRunFailure;
-        int[] runsEndedLate;
+        var completionIds = _completions.CollectPendingIds();
+        Exception? missingResult = null;
         lock (_gate)
         {
-            lateRunFailure = _lateRunFailure;
-            runsEndedLate = _runsEndedLate is null ? [] : [.. _runsEndedLate];
+            _suspending = true;
+            foreach (var run in _suspension.Runs)
+            {
+                missingResult ??= run.MissingResult;
+                // The result is stored already, so Restate starts the next attempt at once. That cannot go
+                // on forever: this attempt stored it, so the next one replays it.
+                if (run.Wakes)
+                    completionIds.Add(run.Id);
+            }
         }
 
-        if (lateRunFailure is not null)
+        if (missingResult is not null)
         {
             // Restate has no result to wait for, so only a retry executes the run again.
-            await FailAsync(500, lateRunFailure.Message, ct).ConfigureAwait(false);
+            await FailAsync(500, missingResult.Message, ct).ConfigureAwait(false);
             return;
         }
 
-        var completionIds = _completions.CollectPendingIds();
-        // Their results are stored already, so that Restate starts the next attempt at once.
-        completionIds.AddRange(runsEndedLate);
         completionIds.Sort();
         var signalIds = _signalCompletions.CollectPendingIds();
         var namedSignals = _namedSignals.CollectPendingIds();
@@ -1506,7 +1536,7 @@ internal sealed partial class InvocationStateMachine
         if (completionIds.Count == 0 && signalIds.Count == 0 && namedSignals.Count == 0)
         {
             await FailAsync(500,
-                "The attempt has to suspend, but no durable operation is pending — nothing to suspend on",
+                "Input stream closed but no durable operation is pending — nothing to suspend on",
                 ct).ConfigureAwait(false);
             return;
         }

@@ -86,7 +86,7 @@ internal sealed class DefaultContext : Restate.Sdk.Context
         var (completion, execution) = _stateMachine.RunFutureAsync(name, action, Aborted);
         return execution is null
             ? new DurableFuture<T>(completion, _stateMachine.JsonOptions)
-            : new RunFuture<T>(completion, execution, _stateMachine);
+            : new RunFuture<T>((RunCompletion)completion, execution, _stateMachine);
     }
 
     public override IDurableFuture Timer(TimeSpan duration)
