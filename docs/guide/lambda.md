@@ -16,7 +16,7 @@
    </PropertyGroup>
    ```
 
-3. Derive a class from `RestateLambdaHandler` and name your services in `Register`. Each service class needs a constructor without parameters.
+3. Derive a class from `RestateLambdaHandler` and name your services in `Register`. Each service class needs a public constructor without parameters. The SDK creates a new instance for each attempt, and disposes it afterwards if the class is `IDisposable` or `IAsyncDisposable`.
 
    ```csharp
    using Restate.Sdk;
