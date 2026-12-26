@@ -214,7 +214,11 @@ public sealed class RestateClientGenerator : IIncrementalGenerator
                 classDecl.Identifier.GetLocation(),
                 serviceName, "service", serviceNameProblem));
 
+        AddIgnoredHandlers(diagnostics, symbol, classDecl.Identifier.GetLocation());
+
         var hasRunHandler = false;
+        var hasExclusiveRunHandler = false;
+        var secondHandlers = new List<IMethodSymbol>();
 
         foreach (var member in symbol.GetMembers())
         {
@@ -248,6 +252,23 @@ public sealed class RestateClientGenerator : IIncrementalGenerator
                 hasRunHandler = true;
 
             var isShared = handlerAttrName == "Restate.Sdk.SharedHandlerAttribute";
+
+            // RESTATE015: [SharedHandler] Run, or a second [Handler]
+            if (isWorkflow && string.Equals(handlerName, "Run", StringComparison.OrdinalIgnoreCase))
+            {
+                if (isShared)
+                    diagnostics.Add(Diagnostic.Create(
+                        Diagnostics.WrongWorkflowHandler,
+                        method.Locations.FirstOrDefault() ?? classDecl.GetLocation(),
+                        handlerName, symbol.Name,
+                        "a [SharedHandler], so it can run more than once per key", "Use [Handler]"));
+                else
+                    hasExclusiveRunHandler = true;
+            }
+            else if (isWorkflow && !isShared)
+            {
+                secondHandlers.Add(method);
+            }
 
             // RESTATE007: [SharedHandler] on [Service]
             if (isShared && isPlainService)
@@ -336,6 +357,8 @@ public sealed class RestateClientGenerator : IIncrementalGenerator
                             Diagnostics.InvalidTimeSpanFormat,
                             method.Locations.FirstOrDefault() ?? classDecl.GetLocation(),
                             method.Name, value, prop));
+                    AddDurationInDays(diagnostics, method.Name, prop, value,
+                        method.Locations.FirstOrDefault() ?? classDecl.GetLocation());
                 }
 
                 break;
@@ -348,6 +371,17 @@ public sealed class RestateClientGenerator : IIncrementalGenerator
                 Diagnostics.InvalidTimeSpanFormat,
                 classDecl.Identifier.GetLocation(),
                 symbol.Name, workflowRetention, "WorkflowRetention"));
+        AddDurationInDays(diagnostics, symbol.Name, "WorkflowRetention", workflowRetention,
+            classDecl.Identifier.GetLocation());
+
+        if (hasExclusiveRunHandler)
+            foreach (var method in secondHandlers)
+                diagnostics.Add(Diagnostic.Create(
+                    Diagnostics.WrongWorkflowHandler,
+                    method.Locations.FirstOrDefault() ?? classDecl.GetLocation(),
+                    method.Name, symbol.Name,
+                    "a second [Handler]. Restate runs only one of them per key, so a call after 'Run' gets error 409",
+                    "Use [SharedHandler]"));
 
         // RESTATE004: Workflow missing Run handler
         if (isWorkflow && !hasRunHandler)
@@ -357,6 +391,81 @@ public sealed class RestateClientGenerator : IIncrementalGenerator
                 symbol.Name));
 
         return diagnostics.ToImmutable();
+    }
+
+    /// <summary>RESTATE013: a handler that is not public or belongs to a base class. It gets no code.</summary>
+    private static void AddIgnoredHandlers(
+        ImmutableArray<Diagnostic>.Builder diagnostics, INamedTypeSymbol service, Location serviceLocation)
+    {
+        var handlers = service.GetMembers().OfType<IMethodSymbol>().Where(IsHandler).ToArray();
+        foreach (var method in handlers)
+            if (method.DeclaredAccessibility != Accessibility.Public)
+                diagnostics.Add(Diagnostic.Create(
+                    Diagnostics.IgnoredHandler,
+                    method.Locations.FirstOrDefault() ?? serviceLocation,
+                    method.Name, "the method is not public", "Make it public"));
+
+        var known = new HashSet<string>(handlers.Select(static method => method.Name));
+        for (var baseType = service.BaseType; baseType is not null; baseType = baseType.BaseType)
+        {
+            // A base class that is a service itself has these handlers under its own name.
+            if (IsGeneratedService(baseType))
+                continue;
+
+            foreach (var method in baseType.GetMembers().OfType<IMethodSymbol>().Where(IsHandler))
+                if (known.Add(method.Name))
+                    diagnostics.Add(Diagnostic.Create(
+                        Diagnostics.IgnoredHandler,
+                        serviceLocation,
+                        method.Name,
+                        $"it is in '{baseType.Name}', a base class of '{service.Name}'",
+                        $"Add a method '{method.Name}' with [Handler] to '{service.Name}' that overrides or calls it"));
+        }
+    }
+
+    private static bool IsGeneratedService(INamedTypeSymbol type)
+    {
+        return GetServiceInfo(type).ServiceKindAttr is not null &&
+               type is { DeclaredAccessibility: Accessibility.Public, IsAbstract: false, ContainingType: null };
+    }
+
+    private static bool IsHandler(IMethodSymbol method)
+    {
+        return method.GetAttributes().Any(static attribute => attribute.AttributeClass?.ToDisplayString()
+            is "Restate.Sdk.HandlerAttribute" or "Restate.Sdk.SharedHandlerAttribute");
+    }
+
+    /// <summary>
+    ///     RESTATE014: "24:00:00" is 24 days, because .NET reads a first number above 23 as days, and "30" is 30 days.
+    ///     Days with a point, such as "7.00:00:00", and four numbers, such as "7:00:00:00", are clear. So is a
+    ///     number alone for a retention, such as "7".
+    /// </summary>
+    private static void AddDurationInDays(
+        ImmutableArray<Diagnostic>.Builder diagnostics, string owner, string option, string? value, Location location)
+    {
+        if (value is null || ParseDuration(value) is not { } milliseconds)
+            return;
+
+        var duration = TimeSpan.FromMilliseconds(milliseconds);
+        var colons = value.Count(static c => c == ':');
+        if (duration.Days == 0 || value.Contains('.') || colons > 2)
+            return;
+
+        // A retention is often meant in days, so a number alone is not a mistake there.
+        if (colons == 0 && option.EndsWith("Retention", StringComparison.Ordinal))
+            return;
+
+        // Three numbers are days, hours and minutes then. Read as hours, minutes and seconds, the rest is a 60th.
+        var days = duration.Days;
+        var other = colons == 0
+            ? TimeSpan.FromSeconds(days)
+            : TimeSpan.FromHours(days) + TimeSpan.FromTicks((duration.Ticks - TimeSpan.FromDays(days).Ticks) / 60);
+        diagnostics.Add(Diagnostic.Create(
+            Diagnostics.DurationInDays,
+            location,
+            owner, option, value, days == 1 ? "1 day" : $"{days.ToString(CultureInfo.InvariantCulture)} days",
+            duration.ToString("c", CultureInfo.InvariantCulture), other.ToString("c", CultureInfo.InvariantCulture),
+            colons == 0 ? "seconds" : "hours"));
     }
 
     private static string? GetAttributeNameArg(AttributeData attr)

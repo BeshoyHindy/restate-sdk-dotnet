@@ -875,7 +875,7 @@ public class ClientGeneratorTests
     {
         var (driver, output) = RunWithDurations(duration, "de-DE");
 
-        Assert.Empty(GeneratorTestHelper.GetGeneratorDiagnostics(driver));
+        Assert.DoesNotContain(GeneratorTestHelper.GetGeneratorDiagnostics(driver), d => d.Severity == DiagnosticSeverity.Error);
         GeneratorTestHelper.AssertGeneratedCodeCompiles(output);
         var generated = GeneratorTestHelper.GetGeneratedSource(driver, "ServiceDefinitions.g.cs");
         Assert.NotNull(generated);

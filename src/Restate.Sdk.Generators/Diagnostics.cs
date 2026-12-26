@@ -93,4 +93,28 @@ internal static class Diagnostics
         "Restate",
         DiagnosticSeverity.Error,
         true);
+
+    public static readonly DiagnosticDescriptor IgnoredHandler = new(
+        "RESTATE013",
+        "Handler is ignored",
+        "Restate does not know the handler '{0}', because {1}. {2}.",
+        "Restate",
+        DiagnosticSeverity.Warning,
+        true);
+
+    public static readonly DiagnosticDescriptor DurationInDays = new(
+        "RESTATE014",
+        "Duration is in days",
+        "'{0}' sets {1} to '{2}', which is {3}. Write '{4}' for days, or '{5}' if you mean {6}.",
+        "Restate",
+        DiagnosticSeverity.Warning,
+        true);
+
+    public static readonly DiagnosticDescriptor WrongWorkflowHandler = new(
+        "RESTATE015",
+        "Wrong attribute on a workflow handler",
+        "Handler '{0}' of the workflow '{1}' is {2}. {3}.",
+        "Restate",
+        DiagnosticSeverity.Warning,
+        true);
 }
