@@ -496,11 +496,20 @@ public sealed class RestateClientGenerator : IIncrementalGenerator
             attribute.AttributeClass?.ToDisplayString() == "System.Text.Json.Serialization.JsonDerivedTypeAttribute") == true;
     }
 
-    private static string HintPrefix(ServiceInfo service)
+    /// <summary>
+    ///     The start of the names of the generated files. Roslyn throws for an "@" and for two names that differ
+    ///     only in case, and then no service gets any code.
+    /// </summary>
+    private static string HintPrefix(ServiceInfo service, HashSet<string> used)
     {
-        return string.IsNullOrEmpty(service.Namespace)
+        var name = (string.IsNullOrEmpty(service.Namespace)
             ? service.ClassName
-            : $"{service.Namespace}.{service.ClassName}";
+            : $"{service.Namespace}.{service.ClassName}").Replace("@", "");
+
+        var unique = name;
+        for (var i = 2; !used.Add(unique); i++)
+            unique = $"{name}_{i}";
+        return unique;
     }
 
     private static void Execute(ImmutableArray<ServiceInfo> services, SourceProductionContext spc)
@@ -510,9 +519,11 @@ public sealed class RestateClientGenerator : IIncrementalGenerator
 
         var distinct = services.Distinct().ToImmutableArray();
 
+        var hintPrefixes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         foreach (var service in distinct)
         {
-            var prefix = HintPrefix(service);
+            var prefix = HintPrefix(service, hintPrefixes);
 
             var clientSource = ClientEmitter.Generate(service);
             spc.AddSource($"{prefix}Client.g.cs",
