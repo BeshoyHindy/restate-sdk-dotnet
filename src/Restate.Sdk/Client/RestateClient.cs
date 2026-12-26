@@ -926,11 +926,17 @@ public sealed class RestateClient : IDisposable
     /// <summary>
     ///     Builds a request with empty content. When a connection closes before the answer,
     ///     <see cref="HttpClient" /> sends a request without content again, up to three times, and
-    ///     each one would start another invocation or cancel once more.
+    ///     each one would start another invocation or cancel once more. The HTTP version is set here,
+    ///     because <c>SendAsync</c> does not apply the one of the <see cref="HttpClient" />.
     /// </summary>
-    private static HttpRequestMessage CreateRequest(HttpMethod method, Uri uri)
+    private HttpRequestMessage CreateRequest(HttpMethod method, Uri uri)
     {
-        return new HttpRequestMessage(method, uri) { Content = new ByteArrayContent([]) };
+        return new HttpRequestMessage(method, uri)
+        {
+            Content = new ByteArrayContent([]),
+            Version = _http.DefaultRequestVersion,
+            VersionPolicy = _http.DefaultVersionPolicy
+        };
     }
 
     private async Task<string> SendCoreAsync(HttpRequestMessage httpRequest, CancellationToken ct)
