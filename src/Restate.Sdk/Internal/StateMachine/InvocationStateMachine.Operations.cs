@@ -124,9 +124,9 @@ internal sealed partial class InvocationStateMachine
             {
                 return await action().ConfigureAwait(false);
             }
-            catch (TerminalException)
+            catch (Exception ex) when (ex is TerminalException or SuspensionException or JournalMismatchException)
             {
-                throw; // Never retry terminal exceptions
+                throw; // The first is final, and the others end the attempt.
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {

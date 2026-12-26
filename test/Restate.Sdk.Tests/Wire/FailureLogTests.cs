@@ -157,6 +157,23 @@ public sealed class FailureLogTests : IAsyncLifetime, IDisposable
         Assert.Equal(10 + 832, warnings); // The first ten, and one for each minute of 14 hours.
     }
 
+    /// <summary>The attempt ends, and the step runs again in the next one. A failure would be stored for good.</summary>
+    [Fact]
+    public async Task StepThatWaitsForRestate_SuspendsAndDoesNotFail()
+    {
+        var journal = WireHost.Invocation(async ctx => await ctx.Run("wait", async () =>
+        {
+            await ctx.Sleep(TimeSpan.FromHours(1));
+            return "slept";
+        }, Tries(3)));
+
+        Assert.Equal("suspended", await _host.AttemptAsync(journal));
+
+        Assert.DoesNotContain(_log.Entries, entry => entry.EventId is TryFailed or LastTryFailed);
+        journal.FinishSleep();
+        Assert.Equal("output \"slept\"", await _host.AttemptAsync(journal));
+    }
+
     /// <summary>Restate gets an error and no suspension, so the log has to say the same.</summary>
     [Fact]
     public async Task StepThatFailsWhileTheHandlerWaits_IsNoSuspension()
