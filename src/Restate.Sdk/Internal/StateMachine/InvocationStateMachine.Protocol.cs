@@ -177,11 +177,12 @@ internal sealed partial class InvocationStateMachine
                 msg.Dispose();
             }
         }
-        catch
+        catch (Exception ex)
         {
             // The request was aborted, the transport failed, a frame was malformed, or the attempt is
             // over: no completion can ever arrive. Poison pending — and future — waits so
             // parked handlers unwind with SuspensionException and the invocation suspends.
+            ConnectionLost = ex is IOException or OperationCanceledException;
             InputClosed = true;
             GiveUpRuns();
             PoisonWaits();

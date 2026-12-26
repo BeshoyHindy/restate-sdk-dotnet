@@ -40,9 +40,13 @@ internal static partial class Log
     public static partial void ProtocolError(
         ILogger logger, Exception exception, string service, string handler, string invocationId);
 
-    [LoggerMessage(EventId = 9, Level = LogLevel.Debug,
-        Message = "Invocation cancelled by client: invocationId={InvocationId}")]
-    public static partial void InvocationCancelled(ILogger logger, string invocationId);
+    [LoggerMessage(EventId = 9, Level = LogLevel.Warning,
+        Message = "The connection to Restate was lost after {Elapsed}, so Restate does not get the result of this " +
+                  "attempt: service={Service}, handler={Handler}, invocationId={InvocationId}. Likely reasons: the " +
+                  "abort timeout of Restate cut off a long step, somebody killed or paused the invocation, Restate " +
+                  "was restarted, or this service was stopped before a step had ended.")]
+    public static partial void ConnectionLost(ILogger logger, Exception? exception, TimeSpan elapsed, string service,
+        string handler, string invocationId);
 
     [LoggerMessage(EventId = 10, Level = LogLevel.Trace,
         Message = "Incoming message reader stopped: invocationId={InvocationId}")]
@@ -53,8 +57,10 @@ internal static partial class Log
     public static partial void InvocationSuspending(ILogger logger, string invocationId);
 
     [LoggerMessage(EventId = 12, Level = LogLevel.Warning,
-        Message = "Incoming message reader failed: invocationId={InvocationId}")]
-    public static partial void IncomingReaderFailed(ILogger logger, Exception exception, string invocationId);
+        Message = "Restate sent a message that the SDK cannot read: " +
+                  "service={Service}, handler={Handler}, invocationId={InvocationId}")]
+    public static partial void IncomingReaderFailed(
+        ILogger logger, Exception exception, string service, string handler, string invocationId);
 
     [LoggerMessage(EventId = 13, Level = LogLevel.Information,
         Message = "Invocation cancellation requested by the runtime: invocationId={InvocationId}")]
@@ -88,6 +94,13 @@ internal static partial class Log
                   "service={Service}, handler={Handler}, invocationId={InvocationId}")]
     public static partial void StepGaveUp(ILogger logger, Exception exception, string name, int attempt,
         string service, string handler, string invocationId);
+
+    [LoggerMessage(EventId = 19, Level = LogLevel.Warning,
+        Message = "The AWS Lambda function ran out of time after {Elapsed}, so this attempt ends and Restate tries " +
+                  "again: service={Service}, handler={Handler}, invocationId={InvocationId}. If this repeats, raise the " +
+                  "timeout of the function.")]
+    public static partial void FunctionTimedOut(ILogger logger, TimeSpan elapsed, string service, string handler,
+        string invocationId);
 
     // --- Protocol diagnostics (Trace level, zero-overhead when disabled) ---
 

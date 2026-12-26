@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.IO.Pipelines;
+using Microsoft.Extensions.Logging;
 using Restate.Sdk.Endpoint;
 using Restate.Sdk.Internal;
 using Restate.Sdk.Internal.Protocol;
@@ -18,7 +19,7 @@ internal sealed class PipeAttempt : IDisposable
     private readonly Pipe _request = new();
     private readonly Pipe _response = new(new PipeOptions(pauseWriterThreshold: 1, resumeWriterThreshold: 1));
 
-    public PipeAttempt(Func<WorkflowContext, Task<string>> body)
+    public PipeAttempt(Func<WorkflowContext, Task<string>> body, ILoggerFactory? log = null)
     {
         var handler = new HandlerDefinition
         {
@@ -35,7 +36,7 @@ internal sealed class PipeAttempt : IDisposable
         };
 
         Send(new ServerJournal("") { Key = "key" }.BeginAttempt());
-        _ended = Task.Run(() => new InvocationHandler().HandleAsync(_request.Reader, new StrictWriter(_response.Writer),
+        _ended = Task.Run(() => new InvocationHandler(log).HandleAsync(_request.Reader, new StrictWriter(_response.Writer),
             service, handler, null!, ServiceProtocolVersion.V7, _aborted.Token));
     }
 

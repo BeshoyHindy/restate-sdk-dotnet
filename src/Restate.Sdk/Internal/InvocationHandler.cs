@@ -44,6 +44,12 @@ internal sealed class InvocationHandler
         _hostStopping = lifetime.ApplicationStopping;
     }
 
+    /// <summary>
+    ///     Whether the token of an attempt is cancelled because an AWS Lambda function runs out of time, which
+    ///     still answers. On other hosts it means that the connection is lost.
+    /// </summary>
+    internal bool OnLambda { get; init; }
+
     // The signature that the compiled Restate.Sdk.Lambda 0.5.0 calls. NuGet lets a project combine it
     // with a newer Restate.Sdk.
     public Task HandleAsync(
@@ -136,7 +142,7 @@ internal sealed class InvocationHandler
             }
             else if (sm.ToldToSuspend)
             {
-                outcome = await SuspendAsync(sm, logger, activity).ConfigureAwait(false);
+                outcome = await SuspendAsync(sm, logger, activity, startTimestamp, ct).ConfigureAwait(false);
             }
             else
             {
@@ -159,21 +165,23 @@ internal sealed class InvocationHandler
         catch (Exception ex) when (sm.ToldToSuspend || ex is SuspensionException)
         {
             // A wait that cannot end in this attempt threw, whatever became of its exception since.
-            outcome = await SuspendAsync(sm, logger, activity).ConfigureAwait(false);
+            outcome = await SuspendAsync(sm, logger, activity, startTimestamp, ct).ConfigureAwait(false);
         }
         catch (TerminalException ex)
         {
             outcome = InvocationOutcome.TerminalError;
-            Log.TerminalException(
-                logger, ex, service.Name, handler.Name, sm.InvocationId, ex.Code, ex.Message);
+            if (!LogLostConnection(sm, logger, ex, startTimestamp, ct))
+                Log.TerminalException(
+                    logger, ex, service.Name, handler.Name, sm.InvocationId, ex.Code, ex.Message);
             activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
             try { await sm.FailTerminalAsync(ex.Code, ex.Message, CancellationToken.None).ConfigureAwait(false); }
             catch { /* Stream already broken — nothing more we can do */ }
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        catch (OperationCanceledException ex) when (ct.IsCancellationRequested)
         {
             outcome = InvocationOutcome.Cancelled;
-            Log.InvocationCancelled(logger, sm.InvocationId);
+            if (!LogLostConnection(sm, logger, ex, startTimestamp, ct))
+                LogFunctionTimeout(sm, logger, startTimestamp);
             // Best effort: end the body with a retryable ErrorMessage so the response stays
             // protocol-well-formed. On Lambda the body is returned as HTTP 200 — without a
             // terminal frame the runtime would classify it as a protocol error instead of a
@@ -183,14 +191,16 @@ internal sealed class InvocationHandler
         }
         catch (ProtocolException ex)
         {
-            Log.ProtocolError(logger, ex, service.Name, handler.Name, sm.InvocationId);
+            if (!LogLostConnection(sm, logger, ex, startTimestamp, ct))
+                Log.ProtocolError(logger, ex, service.Name, handler.Name, sm.InvocationId);
             activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
             try { await sm.FailAsync(500, ex.Message, CancellationToken.None).ConfigureAwait(false); }
             catch { /* Stream already broken */ }
         }
         catch (Exception ex)
         {
-            Log.InvocationFailed(logger, ex, service.Name, handler.Name, sm.InvocationId);
+            if (!LogLostConnection(sm, logger, ex, startTimestamp, ct))
+                Log.InvocationFailed(logger, ex, service.Name, handler.Name, sm.InvocationId);
             activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
             try { await sm.FailAsync(500, ex.Message, CancellationToken.None).ConfigureAwait(false); }
             catch { /* Stream already broken */ }
@@ -226,8 +236,9 @@ internal sealed class InvocationHandler
                 {
                     await incomingTask.ConfigureAwait(false);
                 }
-                catch (OperationCanceledException ex)
+                catch (Exception ex) when (ex is OperationCanceledException or IOException)
                 {
+                    // Stopped above, or the connection is closed. If that cost the attempt its result, it is logged.
                     Log.IncomingReaderStopped(logger, ex, sm.InvocationId);
                 }
                 catch (Exception ex)
@@ -235,7 +246,7 @@ internal sealed class InvocationHandler
                     // The reader faulted (e.g. a trailing malformed frame) after the invocation
                     // outcome was already decided and written. Log it — rethrowing here would
                     // discard the completed response (on Lambda: turn success into a retry).
-                    Log.IncomingReaderFailed(logger, ex, sm.InvocationId);
+                    Log.IncomingReaderFailed(logger, ex, service.Name, handler.Name, sm.InvocationId);
                 }
         }
     }
@@ -266,26 +277,64 @@ internal sealed class InvocationHandler
         }
     }
 
-    private static async Task<InvocationOutcome> SuspendAsync(
-        InvocationStateMachine sm, ILogger logger, Activity? activity)
+    private async Task<InvocationOutcome> SuspendAsync(InvocationStateMachine sm, ILogger logger,
+        Activity? activity, long startTimestamp, CancellationToken ct)
     {
+        await sm.UntilRunsEndAsync().ConfigureAwait(false);
+        // Before the last frame, because Restate may close the connection once it has that.
+        var isLost = IsConnectionLost(sm, ct);
+        var isTimedOut = OnLambda && ct.IsCancellationRequested;
+
         Exception? failure = null;
-        try
-        {
-            await sm.UntilRunsEndAsync().ConfigureAwait(false);
-            failure = await sm.SuspendAsync(CancellationToken.None).ConfigureAwait(false);
-        }
+        try { failure = await sm.SuspendAsync(CancellationToken.None).ConfigureAwait(false); }
         catch { /* Stream already broken — nothing more we can do */ }
 
-        if (failure is null)
-        {
-            Log.InvocationSuspending(logger, sm.InvocationId);
-            return InvocationOutcome.Suspended;
-        }
+        if (failure is not null)
+            activity?.SetStatus(ActivityStatusCode.Error, failure.Message);
 
-        Log.InvocationFailed(logger, failure, sm.ServiceName, sm.HandlerName, sm.InvocationId);
-        activity?.SetStatus(ActivityStatusCode.Error, failure.Message);
-        return InvocationOutcome.Error;
+        if (isTimedOut)
+            LogFunctionTimeout(sm, logger, startTimestamp);
+
+        if (isLost)
+            LogLostConnection(sm, logger, failure, startTimestamp);
+        else if (failure is null)
+            Log.InvocationSuspending(logger, sm.InvocationId);
+        else
+            Log.InvocationFailed(logger, failure, sm.ServiceName, sm.HandlerName, sm.InvocationId);
+
+        return failure is null ? InvocationOutcome.Suspended : InvocationOutcome.Error;
+    }
+
+    private bool IsConnectionLost(InvocationStateMachine sm, CancellationToken ct)
+    {
+        return !OnLambda && (ct.IsCancellationRequested || sm.ConnectionLost);
+    }
+
+    /// <summary>
+    ///     Logs that the connection is lost, if it is. Restate then gets no outcome from this attempt, so the
+    ///     caller logs none. What the handler threw goes with it, unless it only says that the attempt was stopped.
+    /// </summary>
+    private bool LogLostConnection(InvocationStateMachine sm, ILogger logger, Exception? error, long startTimestamp,
+        CancellationToken ct)
+    {
+        if (!IsConnectionLost(sm, ct))
+            return false;
+
+        LogLostConnection(sm, logger, error is OperationCanceledException ? null : error, startTimestamp);
+        return true;
+    }
+
+    private static void LogLostConnection(InvocationStateMachine sm, ILogger logger, Exception? error,
+        long startTimestamp)
+    {
+        var elapsed = Stopwatch.GetElapsedTime(startTimestamp);
+        Log.ConnectionLost(logger, error, elapsed, sm.ServiceName, sm.HandlerName, sm.InvocationId);
+    }
+
+    private static void LogFunctionTimeout(InvocationStateMachine sm, ILogger logger, long startTimestamp)
+    {
+        var elapsed = Stopwatch.GetElapsedTime(startTimestamp);
+        Log.FunctionTimedOut(logger, elapsed, sm.ServiceName, sm.HandlerName, sm.InvocationId);
     }
 
     private static Activity? StartActivity(
